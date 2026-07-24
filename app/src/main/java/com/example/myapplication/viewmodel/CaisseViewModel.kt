@@ -1,0 +1,166 @@
+package com.example.myapplication.viewmodel
+
+import android.app.Application
+import android.media.AudioManager
+import android.media.ToneGenerator
+import android.os.Build
+import android.os.VibrationEffect
+import android.os.Vibrator
+import android.os.VibratorManager
+import androidx.compose.runtime.State
+import androidx.compose.runtime.mutableStateOf
+import androidx.lifecycle.AndroidViewModel
+import androidx.lifecycle.viewModelScope
+import com.example.myapplication.db.*
+import com.example.myapplication.model.Panier
+import com.example.myapplication.model.Produit
+import com.example.myapplication.repository.ProduitRepository
+import com.example.myapplication.repository.VenteRepository
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.launch
+
+class CaisseViewModel(application: Application) : AndroidViewModel(application) {
+    private val repository: ProduitRepository
+    private val venteRepository: VenteRepository
+    private val settingsDao: SettingsDao
+    
+    private val toneGenerator = ToneGenerator(AudioManager.STREAM_NOTIFICATION, 100)
+    private val vibrator = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+        val vibratorManager = application.getSystemService(Application.VIBRATOR_MANAGER_SERVICE) as VibratorManager
+        vibratorManager.defaultVibrator
+    } else {
+        @Suppress("DEPRECATION")
+        application.getSystemService(Application.VIBRATOR_SERVICE) as Vibrator
+    }
+
+    val allProduits: StateFlow<List<Produit>>
+    val panier = Panier()
+
+    private val _sparkleActive = mutableStateOf(false)
+    val sparkleActive: State<Boolean> = _sparkleActive
+
+    private val _flashActive = mutableStateOf(false)
+    val flashActive: State<Boolean> = _flashActive
+
+    private var lastScannedCode: String? = null
+    private var lastScanTime: Long = 0
+
+    init {
+        val database = AppDatabase.getDatabase(application)
+        repository = ProduitRepository(database.produitDao())
+        venteRepository = VenteRepository(database.venteDao())
+        settingsDao = database.settingsDao()
+        
+        allProduits = repository.allProduits.stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(5000),
+            initialValue = emptyList(),
+        )
+    }
+
+    fun scanProduit(code: String) {
+        val currentTime = System.currentTimeMillis()
+        if (code == lastScannedCode && (currentTime - lastScanTime) < 1500) return
+
+        viewModelScope.launch {
+            val produit = repository.getProduitByCode(code)
+            if (produit != null) {
+                ajouterProduit(produit)
+                lastScannedCode = code
+                lastScanTime = currentTime
+            }
+        }
+    }
+
+    fun ajouterProduit(produit: Produit) {
+        panier.ajouterProduit(produit)
+        triggerSparkle()
+        playBeep()
+        triggerVibration()
+    }
+
+    fun supprimerProduit(produit: Produit) {
+        viewModelScope.launch { repository.delete(produit) }
+    }
+
+    fun enregistrerProduit(produit: Produit) {
+        viewModelScope.launch { repository.insert(produit) }
+    }
+
+    fun encaisser(stockEnabled: Boolean) {
+        viewModelScope.launch {
+            val total = panier.total
+            val beneficeTotal = panier.lignes.sumOf { (it.prixUnitaire - (it.produit.prixAchat ?: 0.0)) * it.quantite }
+
+            val vente = VenteEntity(
+                total = total,
+                modePaiement = "VENTE DIRECTE",
+                beneficeTotal = beneficeTotal
+            )
+
+            val details = panier.lignes.map {
+                VenteDetailEntity(
+                    venteId = 0,
+                    codeBarre = it.produit.codeBarre,
+                    nomProduit = it.produit.nom,
+                    quantite = it.quantite,
+                    prixVenteUnitaire = it.prixUnitaire,
+                    prixAchatUnitaire = it.produit.prixAchat,
+                    sousTotal = it.sousTotal
+                )
+            }
+
+            venteRepository.insertVente(vente, details)
+
+            if (stockEnabled) {
+                panier.lignes.forEach { ligne ->
+                    val p = ligne.produit
+                    p.stockActuel -= ligne.quantite
+                    repository.insert(p)
+                }
+            }
+
+            panier.vider()
+        }
+    }
+
+    private fun triggerSparkle() {
+        _sparkleActive.value = true
+        _flashActive.value = true
+        viewModelScope.launch {
+            kotlinx.coroutines.delay(300)
+            _sparkleActive.value = false
+            _flashActive.value = false
+        }
+    }
+
+    private fun playBeep() {
+        viewModelScope.launch {
+            val settings = settingsDao.getSettingsInternal()
+            if (settings?.soundOnScan != false) {
+                toneGenerator.startTone(ToneGenerator.TONE_PROP_BEEP, 150)
+            }
+        }
+    }
+
+    private fun triggerVibration() {
+        viewModelScope.launch {
+            val settings = settingsDao.getSettingsInternal()
+            if (settings?.vibrationOnScan != false) {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                    vibrator.vibrate(VibrationEffect.createOneShot(50, VibrationEffect.DEFAULT_AMPLITUDE))
+                } else {
+                    @Suppress("DEPRECATION")
+                    vibrator.vibrate(50)
+                }
+            }
+        }
+    }
+
+    override fun onCleared() {
+        super.onCleared()
+        toneGenerator.release()
+    }
+}
