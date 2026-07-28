@@ -6,6 +6,7 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
@@ -20,7 +21,7 @@ fun LoginScreen(
 ) {
     var email by remember { mutableStateOf("") }
     var password by remember { mutableStateOf("") }
-    
+
     val authState by viewModel.authState.collectAsState()
 
     LaunchedEffect(authState) {
@@ -37,31 +38,39 @@ fun LoginScreen(
         verticalArrangement = Arrangement.Center
     ) {
         Text("Bienvenue sur Caissty", fontSize = 28.sp, fontWeight = FontWeight.Bold, color = VertPrincipal)
-        Text("Connectez-vous pour continuer", color = androidx.compose.ui.graphics.Color.Gray)
-        
+        Text("Connectez-vous pour continuer", color = Color.Gray)
+
         Spacer(modifier = Modifier.height(32.dp))
-        
+
         OutlinedTextField(
             value = email,
             onValueChange = { email = it },
             label = { Text("Email") },
             modifier = Modifier.fillMaxWidth(),
-            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email)
+            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email),
+            colors = OutlinedTextFieldDefaults.colors(
+                focusedTextColor = Color.Black,
+                unfocusedTextColor = Color.Black
+            )
         )
-        
+
         Spacer(modifier = Modifier.height(16.dp))
-        
+
         OutlinedTextField(
             value = password,
             onValueChange = { password = it },
             label = { Text("Mot de passe") },
             modifier = Modifier.fillMaxWidth(),
             visualTransformation = PasswordVisualTransformation(),
-            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password)
+            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
+            colors = OutlinedTextFieldDefaults.colors(
+                focusedTextColor = Color.Black,
+                unfocusedTextColor = Color.Black
+            )
         )
-        
+
         Spacer(modifier = Modifier.height(24.dp))
-        
+
         if (authState is AuthState.Loading) {
             CircularProgressIndicator()
         } else {
@@ -73,10 +82,10 @@ fun LoginScreen(
                 Text("Se connecter", fontWeight = FontWeight.Bold)
             }
         }
-        
+
         if (authState is AuthState.Error) {
             Spacer(modifier = Modifier.height(16.dp))
-            Text((authState as AuthState.Error).message, color = androidx.compose.ui.graphics.Color.Red)
+            Text((authState as AuthState.Error).message, color = Color.Red)
         }
     }
 }
