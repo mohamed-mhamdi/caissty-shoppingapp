@@ -5,6 +5,7 @@ import androidx.lifecycle.viewModelScope
 import com.example.myapplication.domain.model.SubscriptionStatus
 import com.example.myapplication.domain.usecase.CheckSubscriptionUseCase
 import com.example.myapplication.domain.usecase.LoginUseCase
+import com.example.myapplication.domain.usecase.LogoutUseCase
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -15,7 +16,8 @@ import javax.inject.Inject
 @HiltViewModel
 class AuthViewModel @Inject constructor(
     private val loginUseCase: LoginUseCase,
-    private val checkSubscriptionUseCase: CheckSubscriptionUseCase
+    private val checkSubscriptionUseCase: CheckSubscriptionUseCase,
+    private val logoutUseCase: LogoutUseCase
 ) : ViewModel() {
 
     private val _authState = MutableStateFlow<AuthState>(AuthState.Initial)
@@ -43,6 +45,11 @@ class AuthViewModel @Inject constructor(
                 _subscriptionStatus.value = status
             }
         }
+    }
+
+    fun logout() {
+        logoutUseCase()
+        _subscriptionStatus.value = SubscriptionStatus.Unauthorized
     }
 }
 

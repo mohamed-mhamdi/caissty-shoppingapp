@@ -33,6 +33,10 @@ class TokenManager @Inject constructor(@ApplicationContext context: Context) {
         prefs.edit().remove("jwt_token").apply()
     }
 
+    fun clearAll() {
+        prefs.edit().clear().apply()
+    }
+
     fun saveLastSyncTime(timestamp: Long) {
         prefs.edit().putLong("last_sync", timestamp).apply()
     }

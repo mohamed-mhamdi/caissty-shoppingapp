@@ -92,7 +92,7 @@ class AuthRepositoryImpl @Inject constructor(
     }
 
     override fun logout() {
-        tokenManager.deleteToken()
+        tokenManager.clearAll()
     }
 
     override fun isUserLoggedIn(): Boolean {

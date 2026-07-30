@@ -35,7 +35,7 @@ object NetworkModule {
     @Singleton
     fun provideRetrofit(okHttpClient: OkHttpClient): Retrofit {
         return Retrofit.Builder()
-            .baseUrl("https://api.caissty.com/v1/") // Placeholder
+            .baseUrl("https://swirl-raffle-quartet.ngrok-free.dev")
             .client(okHttpClient)
             .addConverterFactory(GsonConverterFactory.create())
             .build()

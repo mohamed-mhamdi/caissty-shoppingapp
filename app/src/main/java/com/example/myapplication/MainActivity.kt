@@ -10,6 +10,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.*
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.List
+import androidx.compose.material.icons.automirrored.filled.Logout
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -67,14 +68,13 @@ fun MainContainer() {
             )
         }
         SubscriptionStatus.Active, is SubscriptionStatus.OfflineGrace -> {
-            AppPrincipale()
+            AppPrincipale(onLogout = { authViewModel.logout() })
         }
         else -> {
             SubscriptionBlockingScreen(
                 status = subStatus!!,
                 onLogout = { 
-                    // logout logic
-                    authViewModel.checkSubscription() // Refresh
+                    authViewModel.logout()
                 },
                 onRetry = { authViewModel.checkSubscription() }
             )
@@ -84,7 +84,7 @@ fun MainContainer() {
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun AppPrincipale() {
+fun AppPrincipale(onLogout: () -> Unit) {
     val caisseViewModel: CaisseViewModel = viewModel()
     val settingsViewModel: SettingsViewModel = viewModel()
     val salesViewModel: SalesViewModel = viewModel()
@@ -188,6 +188,18 @@ fun AppPrincipale() {
                         scope.launch { drawerState.close() } 
                     },
                     icon = { Icon(Icons.Default.Info, null) }
+                )
+                HorizontalDivider(modifier = Modifier.padding(vertical = 8.dp))
+                NavigationDrawerItem(
+                    label = { Text("Se déconnecter", color = MaterialTheme.colorScheme.error) },
+                    selected = false,
+                    onClick = { 
+                        scope.launch { 
+                            drawerState.close()
+                            onLogout()
+                        } 
+                    },
+                    icon = { Icon(Icons.AutoMirrored.Filled.Logout, null, tint = MaterialTheme.colorScheme.error) }
                 )
             }
         }
