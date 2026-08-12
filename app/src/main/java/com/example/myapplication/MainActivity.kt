@@ -252,7 +252,8 @@ fun AppPrincipale() {
                         },
                         onScannerClic = {
                             permissionLauncher.launch(android.Manifest.permission.CAMERA)
-                        }
+                        },
+                        onCodeBarreScanne = { code -> caisseViewModel.chercherDansCatalogue(code) }
                     )
                     Ecran.LISTE_PRODUITS -> ProduitListScreen(
                         produits = allProduits,

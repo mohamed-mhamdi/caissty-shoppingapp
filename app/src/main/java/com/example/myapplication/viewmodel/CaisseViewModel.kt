@@ -7,28 +7,38 @@ import android.os.Build
 import android.os.VibrationEffect
 import android.os.Vibrator
 import android.os.VibratorManager
+
 import androidx.compose.runtime.State
 import androidx.compose.runtime.mutableStateOf
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+
 import com.example.myapplication.db.*
 import com.example.myapplication.model.Panier
 import com.example.myapplication.model.Produit
+import com.example.myapplication.repository.CatalogRepository
+import com.example.myapplication.repository.ProduitCatalogue
 import com.example.myapplication.repository.ProduitRepository
 import com.example.myapplication.repository.VenteRepository
+
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 
 class CaisseViewModel(application: Application) : AndroidViewModel(application) {
+
     private val repository: ProduitRepository
     private val venteRepository: VenteRepository
     private val settingsDao: SettingsDao
-    
-    private val toneGenerator = ToneGenerator(AudioManager.STREAM_NOTIFICATION, 100)
+    private val catalogRepository: CatalogRepository
+
+    private val toneGenerator =
+        ToneGenerator(AudioManager.STREAM_NOTIFICATION, 100)
+
     private val vibrator = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-        val vibratorManager = application.getSystemService(Application.VIBRATOR_MANAGER_SERVICE) as VibratorManager
+        val vibratorManager =
+            application.getSystemService(Application.VIBRATOR_MANAGER_SERVICE) as VibratorManager
         vibratorManager.defaultVibrator
     } else {
         @Suppress("DEPRECATION")
@@ -49,29 +59,53 @@ class CaisseViewModel(application: Application) : AndroidViewModel(application) 
 
     init {
         val database = AppDatabase.getDatabase(application)
+
         repository = ProduitRepository(database.produitDao())
         venteRepository = VenteRepository(database.venteDao())
         settingsDao = database.settingsDao()
-        
+
+        catalogRepository = CatalogRepository(
+            application,
+            database.catalogProduitDao()
+        )
+
         allProduits = repository.allProduits.stateIn(
             scope = viewModelScope,
             started = SharingStarted.WhileSubscribed(5000),
             initialValue = emptyList(),
         )
+
+        // Importe le catalogue une seule fois si nécessaire
+        viewModelScope.launch {
+            catalogRepository.importerSiNecessaire()
+        }
     }
 
     fun scanProduit(code: String) {
         val currentTime = System.currentTimeMillis()
-        if (code == lastScannedCode && (currentTime - lastScanTime) < 1500) return
+
+        if (code == lastScannedCode &&
+            (currentTime - lastScanTime) < 1500
+        ) {
+            return
+        }
 
         viewModelScope.launch {
             val produit = repository.getProduitByCode(code)
+
             if (produit != null) {
                 ajouterProduit(produit)
                 lastScannedCode = code
                 lastScanTime = currentTime
             }
         }
+    }
+
+    /**
+     * Recherche un produit dans le catalogue par son code-barres.
+     */
+    suspend fun chercherDansCatalogue(code: String): ProduitCatalogue? {
+        return catalogRepository.rechercherParCodeBarre(code)
     }
 
     fun ajouterProduit(produit: Produit) {
@@ -82,17 +116,24 @@ class CaisseViewModel(application: Application) : AndroidViewModel(application) 
     }
 
     fun supprimerProduit(produit: Produit) {
-        viewModelScope.launch { repository.delete(produit) }
+        viewModelScope.launch {
+            repository.delete(produit)
+        }
     }
 
     fun enregistrerProduit(produit: Produit) {
-        viewModelScope.launch { repository.insert(produit) }
+        viewModelScope.launch {
+            repository.insert(produit)
+        }
     }
 
     fun encaisser(stockEnabled: Boolean) {
         viewModelScope.launch {
             val total = panier.total
-            val beneficeTotal = panier.lignes.sumOf { (it.prixUnitaire - (it.produit.prixAchat ?: 0.0)) * it.quantite }
+
+            val beneficeTotal = panier.lignes.sumOf {
+                (it.prixUnitaire - (it.produit.prixAchat ?: 0.0)) * it.quantite
+            }
 
             val vente = VenteEntity(
                 total = total,
@@ -117,7 +158,9 @@ class CaisseViewModel(application: Application) : AndroidViewModel(application) 
             if (stockEnabled) {
                 panier.lignes.forEach { ligne ->
                     val p = ligne.produit
+
                     p.stockActuel -= ligne.quantite
+
                     repository.insert(p)
                 }
             }
@@ -129,8 +172,10 @@ class CaisseViewModel(application: Application) : AndroidViewModel(application) 
     private fun triggerSparkle() {
         _sparkleActive.value = true
         _flashActive.value = true
+
         viewModelScope.launch {
             kotlinx.coroutines.delay(300)
+
             _sparkleActive.value = false
             _flashActive.value = false
         }
@@ -139,8 +184,12 @@ class CaisseViewModel(application: Application) : AndroidViewModel(application) 
     private fun playBeep() {
         viewModelScope.launch {
             val settings = settingsDao.getSettingsInternal()
+
             if (settings?.soundOnScan != false) {
-                toneGenerator.startTone(ToneGenerator.TONE_PROP_BEEP, 150)
+                toneGenerator.startTone(
+                    ToneGenerator.TONE_PROP_BEEP,
+                    150
+                )
             }
         }
     }
@@ -148,9 +197,15 @@ class CaisseViewModel(application: Application) : AndroidViewModel(application) 
     private fun triggerVibration() {
         viewModelScope.launch {
             val settings = settingsDao.getSettingsInternal()
+
             if (settings?.vibrationOnScan != false) {
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                    vibrator.vibrate(VibrationEffect.createOneShot(50, VibrationEffect.DEFAULT_AMPLITUDE))
+                    vibrator.vibrate(
+                        VibrationEffect.createOneShot(
+                            50,
+                            VibrationEffect.DEFAULT_AMPLITUDE
+                        )
+                    )
                 } else {
                     @Suppress("DEPRECATION")
                     vibrator.vibrate(50)

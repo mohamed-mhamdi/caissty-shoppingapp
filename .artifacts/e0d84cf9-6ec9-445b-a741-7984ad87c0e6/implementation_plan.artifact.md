@@ -1,35 +1,29 @@
-# Implementation Plan - Fix Network Connectivity Error
+# Plan de mise en œuvre - Intégration du nouveau catalogue de produits
 
-The app is failing to connect to the backend because `api.caissty.com` is a placeholder domain that does not currently exist. This results in a `java.net.UnknownHostException`.
+Le catalogue de produits (CSV + images) a été fourni dans un nouveau dossier `catalog_assets_pret_a_copier`. Nous allons mettre à jour l'application pour utiliser ces nouvelles données à la place de l'ancienne structure.
 
 ## User Review Required
 
 > [!IMPORTANT]
-> I need to know the correct API endpoint. If you don't have one yet, I recommend switching to a **Mock Repository** so you can continue testing the app UI and local features (like the cash register and product management) without needing a live server.
+> - L'application pointera désormais vers `assets/catalog/catalog_assets_pret_a_copier/`.
+> - Pour que le nouveau catalogue soit pris en compte, il faudra peut-être vider le cache de l'application ou réinstaller l'app, car l'import ne se fait que si la table `catalog_produits` est vide.
+> - **Question :** Souhaitez-vous que j'ajoute un mécanisme pour forcer la mise à jour du catalogue si le fichier source change ?
 
-## Proposed Changes - Option 2: Mock Authentication
+## Proposed Changes
 
-I will implement a mock authentication system that doesn't require a server connection. This will allow you to bypass the "Unknown Host" error and use all the app's features.
+### Repository
 
-### Credentials for Testing
-- **Email:** `test@caissty.com`
-- **Password:** `password123`
-
-### Data Layer
-
-#### [NEW] [MockAuthRepository.kt](file:///C:/Users/Mohammed/AndroidStudioProjects/MyApplication/app/src/main/java/com/example/myapplication/data/repository/MockAuthRepository.kt)
-- Create an implementation of `AuthRepository` that:
-    - Accepts `test@caissty.com` and `password123`.
-    - Always returns `SubscriptionStatus.Active` for the subscription check.
-    - Simulates success/failure locally.
-
-#### [MODIFY] [DataModule.kt](file:///C:/Users/Mohammed/AndroidStudioProjects/MyApplication/app/src/main/java/com/example/myapplication/di/DataModule.kt)
-- Change `@Binds` to point to `MockAuthRepository`.
+#### [MODIFY] [CatalogRepository.kt](file:///C:/Users/Mohammed/AndroidStudioProjects/MyApplication/app/src/main/java/com/example/myapplication/repository/CatalogRepository.kt)
+- Mettre à jour les constantes de chemin pour pointer vers le nouveau dossier :
+    - `DOSSIER_ASSETS` : `"catalog/catalog_assets_pret_a_copier"`
+    - `CSV_ASSET` : `"$DOSSIER_ASSETS/catalog.csv"`
+    - `DOSSIER_IMAGES` : `"$DOSSIER_ASSETS/images"`
+- Optimiser `chargerImage` pour éviter de lister les fichiers à chaque appel (utiliser une mise en cache ou vérifier directement l'existence).
 
 ## Verification Plan
 
 ### Automated Tests
-- Run `./gradlew assembleDebug` to ensure no regression.
+- Exécuter `./gradlew assembleDebug` pour vérifier la compilation.
 
 ### Manual Verification
-- Deploy to device and verify the app starts and proceeds past the initialization screen without the "Unknown Host" error.
+- Scanner un produit présent dans le nouveau `catalog.csv` (ex: `6194007804830`) et vérifier que le nom ("Boisson au jus banane berries...") et l'image s'affichent automatiquement dans l'écran d'ajout.

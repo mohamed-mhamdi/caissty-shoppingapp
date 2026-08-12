@@ -1,5 +1,5 @@
-# Task: Implement Mock Authentication
+# Tâches : Intégration du nouveau catalogue
 
-- [ ] Create `MockAuthRepository.kt`
-- [ ] Update `DataModule.kt` to bind the mock repository
-- [ ] Verify build and login flow
+- [ ] Ajouter `deleteAll()` dans `CatalogProduitDao.kt`
+- [ ] Mettre à jour les chemins et forcer l'import dans `CatalogRepository.kt`
+- [ ] Vérifier la compilation
