@@ -1,17 +1,17 @@
 package com.example.myapplication.ui
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Clear
-import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -21,13 +21,17 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.example.myapplication.model.*
-import com.example.myapplication.ui.theme.*
 import com.example.myapplication.db.SettingsEntity
+import com.example.myapplication.model.*
+import com.example.myapplication.ui.theme.Moutarde
+import com.example.myapplication.ui.theme.VertPrincipal
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun EcranCaisse(
     panier: Panier,
@@ -46,198 +50,402 @@ fun EcranCaisse(
 ) {
     var codeManuel by remember { mutableStateOf("") }
     var afficherSaisieManuelle by remember { mutableStateOf(false) }
+    var afficherConfirmationVider by remember { mutableStateOf(false) }
     var searchQuery by remember { mutableStateOf("") }
     var isSearching by remember { mutableStateOf(false) }
+    var menuOuvert by remember { mutableStateOf(false) }
+    var scannerVisible by remember { mutableStateOf(true) }
+    var ligneSelectionnee by remember { mutableStateOf<LignePanier?>(null) }
 
-    val filteredSearch = if (searchQuery.length >= 2) {
-        produits.filter { it.nom.contains(searchQuery, ignoreCase = true) || it.codeBarre.contains(searchQuery) }
-    } else emptyList()
+    val nombreArticles = panier.lignes.sumOf { it.quantite }
+    val filteredSearch = remember(searchQuery, produits) {
+        if (searchQuery.length >= 2) {
+            produits.asSequence()
+                .filter {
+                    it.nom.contains(searchQuery, ignoreCase = true) ||
+                        it.codeBarre.contains(searchQuery)
+                }
+                .take(8)
+                .toList()
+        } else emptyList()
+    }
+
+    if (codeInconnu != null) {
+        AlertDialog(
+            onDismissRequest = onIgnorerCodeInconnu,
+            title = { Text("Produit inconnu") },
+            text = { Text("Le code $codeInconnu n'est pas encore dans vos produits.") },
+            confirmButton = {
+                Button(onClick = { onAjouterCodeInconnu(codeInconnu) }) {
+                    Text("Ajouter le produit")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = onIgnorerCodeInconnu) { Text("Ignorer") }
+            }
+        )
+    }
+
+    if (afficherSaisieManuelle) {
+        AlertDialog(
+            onDismissRequest = { afficherSaisieManuelle = false },
+            title = { Text("Saisir un code-barres") },
+            text = {
+                OutlinedTextField(
+                    value = codeManuel,
+                    onValueChange = { codeManuel = it.filter(Char::isDigit) },
+                    modifier = Modifier.fillMaxWidth(),
+                    singleLine = true,
+                    label = { Text("Code-barres") },
+                    keyboardOptions = KeyboardOptions(
+                        keyboardType = KeyboardType.Number,
+                        imeAction = ImeAction.Done
+                    ),
+                    keyboardActions = KeyboardActions(onDone = {
+                        if (codeManuel.isNotBlank()) {
+                            onCodeManuelValide(codeManuel)
+                            codeManuel = ""
+                            afficherSaisieManuelle = false
+                        }
+                    })
+                )
+            },
+            confirmButton = {
+                Button(
+                    enabled = codeManuel.isNotBlank(),
+                    onClick = {
+                        onCodeManuelValide(codeManuel)
+                        codeManuel = ""
+                        afficherSaisieManuelle = false
+                    }
+                ) { Text("Ajouter") }
+            },
+            dismissButton = {
+                TextButton(onClick = { afficherSaisieManuelle = false }) { Text("Annuler") }
+            }
+        )
+    }
+
+    if (afficherConfirmationVider) {
+        AlertDialog(
+            onDismissRequest = { afficherConfirmationVider = false },
+            title = { Text("Vider le panier ?") },
+            text = { Text("Tous les articles du panier seront retirés.") },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        panier.vider()
+                        afficherConfirmationVider = false
+                    },
+                    colors = ButtonDefaults.textButtonColors(
+                        contentColor = MaterialTheme.colorScheme.error
+                    )
+                ) { Text("Vider") }
+            },
+            dismissButton = {
+                TextButton(onClick = { afficherConfirmationVider = false }) { Text("Annuler") }
+            }
+        )
+    }
+
+    ligneSelectionnee?.let { ligne ->
+        ModalBottomSheet(onDismissRequest = { ligneSelectionnee = null }) {
+            EditeurLignePanier(
+                ligne = ligne,
+                onQuantiteChange = {
+                    panier.changerQuantite(ligne, it)
+                    if (it <= 0) ligneSelectionnee = null
+                },
+                onBasculerMode = { panier.basculerModeCigarette(ligne) },
+                onSupprimer = {
+                    panier.supprimerLigne(ligne)
+                    ligneSelectionnee = null
+                }
+            )
+        }
+    }
 
     Column(
         modifier = Modifier
             .fillMaxSize()
             .background(MaterialTheme.colorScheme.background)
     ) {
-        if (codeInconnu != null) {
-            AlertDialog(
-                onDismissRequest = onIgnorerCodeInconnu,
-                title = { Text("Produit inconnu") },
-                text = { Text("Le code $codeInconnu n'est pas dans vos produits. Voulez-vous l'ajouter maintenant ?") },
-                confirmButton = {
-                    Button(onClick = { onAjouterCodeInconnu(codeInconnu) }) { Text("Ajouter") }
-                },
-                dismissButton = {
-                    TextButton(onClick = onIgnorerCodeInconnu) { Text("Ignorer") }
-                }
-            )
-        }
-
-        // Section Caméra (40% de l'écran)
-        Box(
-            modifier = Modifier
-                .weight(0.4f)
-                .fillMaxWidth()
-        ) {
-            if (cameraAutorisee) {
-                BarcodeScannerView(
-                    triggerFlash = flashActive,
-                    showCloseButton = false,
-                    onBarcodeDetected = onBarcodeDetected,
-                    onClose = { /* Caméra permanente */ }
-                )
-            } else {
-                Column(
-                    modifier = Modifier.fillMaxSize().background(MaterialTheme.colorScheme.surfaceVariant),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.Center
-                ) {
-                    Text("📷 La caméra est nécessaire pour scanner", color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    Spacer(modifier = Modifier.height(8.dp))
-                    Button(onClick = onDemanderCamera) { Text("Autoriser la caméra") }
-                }
-            }
-
-            if (sparkleActive) {
-                Box(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .background(Color.Green.copy(alpha = 0.3f)),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Text("✨ OK", color = Color.White, fontSize = 32.sp, fontWeight = FontWeight.Bold)
-                }
-            }
-        }
-
-        // Section Panier (60% de l'écran)
-        Column(
-            modifier = Modifier
-                .weight(0.6f)
-                .fillMaxWidth()
-                .padding(16.dp)
-        ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
+        if (scannerVisible) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(172.dp)
             ) {
-                if (isSearching) {
-                    OutlinedTextField(
-                        value = searchQuery,
-                        onValueChange = { searchQuery = it },
-                        placeholder = { Text("Chercher par nom...") },
-                        modifier = Modifier.weight(1f),
-                        singleLine = true,
-                        trailingIcon = {
-                            IconButton(onClick = { isSearching = false; searchQuery = "" }) {
-                                Icon(Icons.Default.Clear, null)
-                            }
-                        }
+                if (cameraAutorisee) {
+                    BarcodeScannerView(
+                        triggerFlash = flashActive,
+                        showCloseButton = false,
+                        onBarcodeDetected = onBarcodeDetected,
+                        onClose = {}
                     )
+                    Surface(
+                        modifier = Modifier
+                            .align(Alignment.Center)
+                            .fillMaxWidth(0.72f)
+                            .height(76.dp),
+                        shape = RoundedCornerShape(12.dp),
+                        color = Color.Transparent,
+                        border = BorderStroke(2.dp, Color.White.copy(alpha = 0.9f))
+                    ) {}
                 } else {
-                    Text("Panier actif", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
-                    Row {
-                        IconButton(onClick = { isSearching = true }) {
-                            Icon(Icons.Default.Search, null)
-                        }
-                        IconButton(onClick = { afficherSaisieManuelle = !afficherSaisieManuelle }) {
-                            Text("⌨️")
-                        }
-                        IconButton(onClick = { panier.vider() }) {
-                            Text("🗑️")
-                        }
+                    Column(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .background(MaterialTheme.colorScheme.surfaceVariant),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.Center
+                    ) {
+                        Text(
+                            "La caméra est nécessaire pour scanner",
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        Spacer(modifier = Modifier.height(8.dp))
+                        Button(onClick = onDemanderCamera) { Text("Autoriser") }
                     }
                 }
-            }
 
-            if (isSearching && filteredSearch.isNotEmpty()) {
-                Card(
-                    modifier = Modifier.fillMaxWidth().heightIn(max = 200.dp),
-                    elevation = CardDefaults.cardElevation(8.dp)
+                Surface(
+                    modifier = Modifier
+                        .align(Alignment.BottomCenter)
+                        .padding(bottom = 8.dp),
+                    shape = RoundedCornerShape(50),
+                    color = Color.Black.copy(alpha = 0.6f)
                 ) {
-                    LazyColumn {
-                        items(filteredSearch) { p ->
-                            ListItem(
-                                headlineContent = { Text(p.nom) },
-                                trailingContent = { Text("%.3f".format(p.prix)) },
-                                modifier = Modifier.clickable {
-                                    onBarcodeDetected(p.codeBarre)
-                                    isSearching = false
-                                    searchQuery = ""
-                                }
+                    Text(
+                        "Placez le code dans le cadre",
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 5.dp),
+                        color = Color.White,
+                        fontSize = 12.sp
+                    )
+                }
+
+                IconButton(
+                    onClick = { scannerVisible = false },
+                    modifier = Modifier
+                        .align(Alignment.TopEnd)
+                        .padding(6.dp)
+                        .background(Color.Black.copy(alpha = 0.55f), RoundedCornerShape(50))
+                ) {
+                    Icon(
+                        Icons.Default.ExpandLess,
+                        contentDescription = "Réduire le scanner",
+                        tint = Color.White
+                    )
+                }
+
+                if (sparkleActive) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .background(VertPrincipal.copy(alpha = 0.35f)),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Surface(shape = RoundedCornerShape(50), color = VertPrincipal) {
+                            Text(
+                                "Produit ajouté",
+                                modifier = Modifier.padding(horizontal = 18.dp, vertical = 8.dp),
+                                color = Color.White,
+                                fontWeight = FontWeight.Bold
                             )
                         }
                     }
                 }
-                Spacer(modifier = Modifier.height(8.dp))
             }
+        } else {
+            Surface(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clickable { scannerVisible = true },
+                color = MaterialTheme.colorScheme.surfaceVariant
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Text("Scanner un produit", fontWeight = FontWeight.SemiBold)
+                    Icon(Icons.Default.ExpandMore, contentDescription = "Afficher le scanner")
+                }
+            }
+        }
 
-            if (afficherSaisieManuelle) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    OutlinedTextField(
-                        value = codeManuel,
-                        onValueChange = { codeManuel = it },
-                        placeholder = { Text("Code manuel") },
-                        modifier = Modifier.weight(1f),
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number)
+        Column(
+            modifier = Modifier
+                .weight(1f)
+                .fillMaxWidth()
+                .padding(horizontal = 12.dp)
+        ) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(52.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = if (nombreArticles == 0) "Panier" else
+                        "Panier · $nombreArticles article${if (nombreArticles > 1) "s" else ""}",
+                    modifier = Modifier.weight(1f),
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Bold
+                )
+                IconButton(onClick = { isSearching = !isSearching }) {
+                    Icon(
+                        if (isSearching) Icons.Default.Clear else Icons.Default.Search,
+                        contentDescription = if (isSearching) "Fermer la recherche" else "Rechercher"
                     )
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Button(
-                        onClick = {
-                            if (codeManuel.isNotBlank()) {
-                                onCodeManuelValide(codeManuel.trim())
-                                codeManuel = ""
-                                afficherSaisieManuelle = false
-                            }
-                        },
-                        colors = ButtonDefaults.buttonColors(containerColor = Moutarde)
+                }
+                Box {
+                    IconButton(onClick = { menuOuvert = true }) {
+                        Icon(Icons.Default.MoreVert, contentDescription = "Plus d'actions")
+                    }
+                    DropdownMenu(
+                        expanded = menuOuvert,
+                        onDismissRequest = { menuOuvert = false }
                     ) {
-                        Text("Valider", color = Color.Black)
+                        DropdownMenuItem(
+                            text = { Text("Saisir un code-barres") },
+                            leadingIcon = { Icon(Icons.Default.Keyboard, null) },
+                            onClick = {
+                                menuOuvert = false
+                                afficherSaisieManuelle = true
+                            }
+                        )
+                        DropdownMenuItem(
+                            text = { Text("Vider le panier") },
+                            leadingIcon = { Icon(Icons.Default.DeleteOutline, null) },
+                            enabled = !panier.estVide,
+                            onClick = {
+                                menuOuvert = false
+                                afficherConfirmationVider = true
+                            }
+                        )
                     }
                 }
-                Spacer(modifier = Modifier.height(8.dp))
+            }
+
+            if (isSearching) {
+                OutlinedTextField(
+                    value = searchQuery,
+                    onValueChange = { searchQuery = it },
+                    modifier = Modifier.fillMaxWidth(),
+                    singleLine = true,
+                    placeholder = { Text("Nom ou code-barres") },
+                    leadingIcon = { Icon(Icons.Default.Search, null) },
+                    trailingIcon = {
+                        if (searchQuery.isNotEmpty()) {
+                            IconButton(onClick = { searchQuery = "" }) {
+                                Icon(Icons.Default.Clear, contentDescription = "Effacer")
+                            }
+                        }
+                    }
+                )
+                if (searchQuery.length >= 2) {
+                    Card(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(max = 180.dp),
+                        elevation = CardDefaults.cardElevation(defaultElevation = 6.dp)
+                    ) {
+                        if (filteredSearch.isEmpty()) {
+                            Text(
+                                "Aucun produit trouvé",
+                                modifier = Modifier.padding(16.dp),
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        } else {
+                            LazyColumn {
+                                items(filteredSearch, key = { it.codeBarre }) { produit ->
+                                    ListItem(
+                                        headlineContent = {
+                                            Text(
+                                                produit.nom,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis
+                                            )
+                                        },
+                                        supportingContent = { Text(produit.codeBarre) },
+                                        trailingContent = {
+                                            Text(
+                                                "%.3f DT".format(produit.prix),
+                                                fontWeight = FontWeight.Bold
+                                            )
+                                        },
+                                        modifier = Modifier.clickable {
+                                            onBarcodeDetected(produit.codeBarre)
+                                            isSearching = false
+                                            searchQuery = ""
+                                        }
+                                    )
+                                    HorizontalDivider()
+                                }
+                            }
+                        }
+                    }
+                }
+                Spacer(modifier = Modifier.height(6.dp))
             }
 
             Box(modifier = Modifier.weight(1f)) {
                 if (panier.estVide) {
-                    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                        Text("Scannez un produit pour commencer", color = Color.Gray)
+                    Column(
+                        modifier = Modifier.fillMaxSize(),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.Center
+                    ) {
+                        Text("Votre panier est vide", fontWeight = FontWeight.SemiBold)
+                        Text(
+                            "Scannez ou recherchez un produit",
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            fontSize = 13.sp
+                        )
                     }
                 } else {
-                    LazyColumn(modifier = Modifier.fillMaxSize()) {
-                        items(panier.lignes) { ligne ->
-                            LignePanierItem(
+                    LazyColumn(
+                        modifier = Modifier.fillMaxSize(),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        items(
+                            items = panier.lignes,
+                            key = { "${it.produit.codeBarre}-${it.modeVente}" }
+                        ) { ligne ->
+                            LignePanierCompacte(
                                 ligne = ligne,
-                                onQuantiteChange = { panier.changerQuantite(ligne, it) },
-                                onBasculerMode = { panier.basculerModeCigarette(ligne) },
-                                onSupprimer = { panier.supprimerLigne(ligne) }
+                                onClick = { ligneSelectionnee = ligne }
                             )
                         }
                     }
                 }
             }
 
-            Spacer(modifier = Modifier.height(10.dp))
-
-            Card(
-                shape = RoundedCornerShape(14.dp),
-                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer),
-                elevation = CardDefaults.cardElevation(2.dp)
+            Button(
+                onClick = onCheckout,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(vertical = 10.dp)
+                    .height(58.dp),
+                enabled = !panier.estVide,
+                shape = RoundedCornerShape(16.dp),
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = Moutarde,
+                    contentColor = Color.Black
+                )
             ) {
-                Column(modifier = Modifier.padding(16.dp)) {
-                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                        Text("TOTAL", fontSize = 24.sp, fontWeight = FontWeight.ExtraBold)
-                        Text("%.3f DT".format(panier.total), fontSize = 24.sp, fontWeight = FontWeight.ExtraBold, color = VertPrincipal)
-                    }
-                    Spacer(modifier = Modifier.height(8.dp))
-                    Button(
-                        onClick = { if (!panier.estVide) onCheckout() },
-                        modifier = Modifier.fillMaxWidth().height(56.dp),
-                        colors = ButtonDefaults.buttonColors(containerColor = Moutarde),
-                        enabled = !panier.estVide
-                    ) {
-                        Text("💳 PAIEMENT DIRECT", color = Color.Black, fontWeight = FontWeight.Bold, fontSize = 18.sp)
-                    }
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text("Encaisser", fontSize = 17.sp, fontWeight = FontWeight.Bold)
+                    Text(
+                        "%.3f DT".format(panier.total),
+                        fontSize = 19.sp,
+                        fontWeight = FontWeight.ExtraBold
+                    )
                 }
             }
         }
@@ -245,67 +453,182 @@ fun EcranCaisse(
 }
 
 @Composable
-fun LignePanierItem(
+private fun LignePanierCompacte(ligne: LignePanier, onClick: () -> Unit) {
+    Card(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable(onClick = onClick),
+        shape = RoundedCornerShape(12.dp),
+        colors = CardDefaults.cardColors(
+            containerColor = MaterialTheme.colorScheme.surfaceContainerLow
+        )
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(8.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            PhotoProduit(ligne.produit, 44)
+            Spacer(modifier = Modifier.width(10.dp))
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    ligne.produit.nom,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    fontWeight = FontWeight.SemiBold
+                )
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        "%.3f DT".format(ligne.prixUnitaire),
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        fontSize = 12.sp
+                    )
+                    if (ligne.produit.categorie == CategorieProduit.CIGARETTE) {
+                        Text(
+                            text = if (ligne.modeVente == ModeVente.PAQUET) " · Paquet" else " · Unité",
+                            color = VertPrincipal,
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                    }
+                }
+            }
+            Surface(
+                shape = RoundedCornerShape(50),
+                color = MaterialTheme.colorScheme.secondaryContainer
+            ) {
+                Text(
+                    "×${ligne.quantite}",
+                    modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp),
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 13.sp
+                )
+            }
+            Spacer(modifier = Modifier.width(10.dp))
+            Text(
+                "%.3f".format(ligne.sousTotal),
+                fontWeight = FontWeight.Bold,
+                color = VertPrincipal
+            )
+        }
+    }
+}
+
+@Composable
+private fun EditeurLignePanier(
     ligne: LignePanier,
     onQuantiteChange: (Int) -> Unit,
     onBasculerMode: () -> Unit,
     onSupprimer: () -> Unit
 ) {
-    Card(
-        modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
-        shape = RoundedCornerShape(12.dp),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 20.dp)
+            .padding(bottom = 28.dp)
     ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            PhotoProduit(ligne.produit, 58)
+            Spacer(modifier = Modifier.width(12.dp))
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    ligne.produit.nom,
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Text(
+                    "Sous-total : %.3f DT".format(ligne.sousTotal),
+                    color = VertPrincipal,
+                    fontWeight = FontWeight.SemiBold
+                )
+            }
+        }
+
+        Spacer(modifier = Modifier.height(20.dp))
+        Text("Quantité", fontWeight = FontWeight.SemiBold)
+        Spacer(modifier = Modifier.height(8.dp))
         Row(
-            modifier = Modifier.padding(8.dp).fillMaxWidth(),
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.Center,
             verticalAlignment = Alignment.CenterVertically
         ) {
-            if (ligne.produit.photoBitmap != null) {
-                Image(bitmap = ligne.produit.photoBitmap!!.asImageBitmap(), contentDescription = null, modifier = Modifier.size(50.dp).clip(RoundedCornerShape(8.dp)), contentScale = ContentScale.Crop)
-            } else {
-                Box(Modifier.size(50.dp).background(MaterialTheme.colorScheme.surfaceVariant, RoundedCornerShape(8.dp)), contentAlignment = Alignment.Center) { Text("📦") }
-            }
+            OutlinedButton(
+                onClick = { onQuantiteChange(ligne.quantite - 1) },
+                modifier = Modifier.size(52.dp),
+                contentPadding = PaddingValues(0.dp)
+            ) { Icon(Icons.Default.Remove, contentDescription = "Diminuer") }
+            Text(
+                ligne.quantite.toString(),
+                modifier = Modifier.padding(horizontal = 28.dp),
+                style = MaterialTheme.typography.headlineSmall,
+                fontWeight = FontWeight.Bold
+            )
+            Button(
+                onClick = { onQuantiteChange(ligne.quantite + 1) },
+                modifier = Modifier.size(52.dp),
+                contentPadding = PaddingValues(0.dp)
+            ) { Icon(Icons.Default.Add, contentDescription = "Augmenter") }
+        }
 
-            Spacer(modifier = Modifier.width(12.dp))
-
-            Column(modifier = Modifier.weight(1f)) {
-                Text(ligne.produit.nom, fontWeight = FontWeight.Bold, fontSize = 16.sp)
-                Text("%.3f DT".format(ligne.prixUnitaire), fontSize = 12.sp, color = Color.Gray)
-                
-                if (ligne.produit.categorie == CategorieProduit.CIGARETTE) {
-                    Spacer(modifier = Modifier.height(4.dp))
-                    Surface(
-                        onClick = onBasculerMode,
-                        shape = RoundedCornerShape(8.dp),
-                        color = Color(0xFFFFF8E8),
-                        border = androidx.compose.foundation.BorderStroke(1.dp, Moutarde)
-                    ) {
-                        Row(
-                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Text(
-                                text = if (ligne.modeVente == ModeVente.PAQUET) "📦 Paquet" else "🚬 Unité",
-                                fontSize = 11.sp,
-                                fontWeight = FontWeight.Bold,
-                                color = Color.Black
-                            )
-                        }
+        if (ligne.produit.categorie == CategorieProduit.CIGARETTE) {
+            Spacer(modifier = Modifier.height(20.dp))
+            Text("Mode de vente", fontWeight = FontWeight.SemiBold)
+            Spacer(modifier = Modifier.height(8.dp))
+            OutlinedButton(onClick = onBasculerMode, modifier = Modifier.fillMaxWidth()) {
+                Text(
+                    if (ligne.modeVente == ModeVente.PAQUET) {
+                        "Par paquet · Appuyer pour passer à l'unité"
+                    } else {
+                        "À l'unité · Appuyer pour passer au paquet"
                     }
-                }
+                )
             }
+        }
 
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                IconButton(onClick = { onQuantiteChange(ligne.quantite - 1) }) { Text("−", fontSize = 20.sp) }
-                Text("${ligne.quantite}", fontWeight = FontWeight.Bold)
-                IconButton(onClick = { onQuantiteChange(ligne.quantite + 1) }) { Text("+", fontSize = 20.sp) }
-            }
+        Spacer(modifier = Modifier.height(14.dp))
+        TextButton(
+            onClick = onSupprimer,
+            modifier = Modifier.fillMaxWidth(),
+            colors = ButtonDefaults.textButtonColors(
+                contentColor = MaterialTheme.colorScheme.error
+            )
+        ) {
+            Icon(Icons.Default.DeleteOutline, contentDescription = null)
+            Spacer(modifier = Modifier.width(8.dp))
+            Text("Retirer du panier")
+        }
+    }
+}
 
-            Text("%.3f".format(ligne.sousTotal), fontWeight = FontWeight.Bold, color = VertPrincipal, modifier = Modifier.padding(horizontal = 8.dp))
-            
-            IconButton(onClick = onSupprimer) {
-                Text("✕", color = Color.Red)
-            }
+@Composable
+private fun PhotoProduit(produit: Produit, taille: Int) {
+    if (produit.photoBitmap != null) {
+        Image(
+            bitmap = produit.photoBitmap!!.asImageBitmap(),
+            contentDescription = null,
+            modifier = Modifier
+                .size(taille.dp)
+                .clip(RoundedCornerShape(10.dp)),
+            contentScale = ContentScale.Crop
+        )
+    } else {
+        Box(
+            modifier = Modifier
+                .size(taille.dp)
+                .background(
+                    MaterialTheme.colorScheme.surfaceVariant,
+                    RoundedCornerShape(10.dp)
+                ),
+            contentAlignment = Alignment.Center
+        ) {
+            Text(
+                produit.nom.take(1).uppercase(),
+                fontWeight = FontWeight.Bold,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
         }
     }
 }
