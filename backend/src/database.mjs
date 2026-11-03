@@ -51,6 +51,45 @@ function migrate(db) {
       expires_at TEXT NOT NULL
     );
 
+    CREATE TABLE IF NOT EXISTS plans (
+      code TEXT PRIMARY KEY,
+      name TEXT NOT NULL,
+      monthly_price REAL NOT NULL,
+      description TEXT NOT NULL,
+      features_json TEXT NOT NULL,
+      max_shops INTEGER NOT NULL,
+      max_users INTEGER NOT NULL,
+      employee_analytics INTEGER NOT NULL DEFAULT 0,
+      advanced_analytics INTEGER NOT NULL DEFAULT 0,
+      sort_order INTEGER NOT NULL,
+      active INTEGER NOT NULL DEFAULT 1
+    );
+
+    CREATE TABLE IF NOT EXISTS subscriptions (
+      id TEXT PRIMARY KEY,
+      organization_id TEXT NOT NULL UNIQUE REFERENCES organizations(id) ON DELETE CASCADE,
+      plan_code TEXT NOT NULL REFERENCES plans(code),
+      status TEXT NOT NULL CHECK(status IN ('trialing', 'active', 'past_due', 'cancelled', 'inactive')),
+      current_period_start TEXT NOT NULL,
+      current_period_end TEXT NOT NULL,
+      next_billing_date TEXT,
+      cancel_at_period_end INTEGER NOT NULL DEFAULT 0,
+      created_at TEXT NOT NULL
+    );
+
+    CREATE TABLE IF NOT EXISTS subscription_payments (
+      id TEXT PRIMARY KEY,
+      organization_id TEXT NOT NULL REFERENCES organizations(id) ON DELETE CASCADE,
+      subscription_id TEXT NOT NULL REFERENCES subscriptions(id) ON DELETE CASCADE,
+      amount REAL NOT NULL CHECK(amount >= 0),
+      currency TEXT NOT NULL DEFAULT 'TND',
+      due_at TEXT NOT NULL,
+      paid_at TEXT,
+      status TEXT NOT NULL CHECK(status IN ('scheduled', 'paid', 'failed', 'cancelled')),
+      label TEXT NOT NULL,
+      created_at TEXT NOT NULL
+    );
+
     CREATE TABLE IF NOT EXISTS sales (
       id TEXT PRIMARY KEY,
       organization_id TEXT NOT NULL REFERENCES organizations(id),
@@ -79,5 +118,32 @@ function migrate(db) {
     CREATE INDEX IF NOT EXISTS idx_sales_shop_date ON sales(shop_id, sold_at);
     CREATE INDEX IF NOT EXISTS idx_sales_employee_date ON sales(employee_id, sold_at);
     CREATE INDEX IF NOT EXISTS idx_sale_lines_sale ON sale_lines(sale_id);
+    CREATE INDEX IF NOT EXISTS idx_subscription_payments_org_due
+      ON subscription_payments(organization_id, due_at);
   `);
+
+  const insertPlan = db.prepare(`
+    INSERT OR IGNORE INTO plans
+      (code, name, monthly_price, description, features_json, max_shops, max_users,
+       employee_analytics, advanced_analytics, sort_order, active)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1)
+  `);
+  insertPlan.run(
+    'essential', 'Essentiel', 29,
+    'Pour démarrer avec une caisse claire et des sauvegardes automatiques.',
+    JSON.stringify(['Caisse hors ligne', 'Synchronisation des ventes', 'Tableau de bord essentiel', 'Support par téléphone']),
+    1, 3, 0, 0, 1,
+  );
+  insertPlan.run(
+    'pro', 'Pro', 59,
+    'Pour suivre une équipe, comprendre les ventes et mieux gérer le stock.',
+    JSON.stringify(['Tout Essentiel', 'Performance des employés', 'Analyses sur 90 jours', 'Alertes et exports avancés']),
+    1, 12, 1, 1, 2,
+  );
+  insertPlan.run(
+    'network', 'Réseau', 119,
+    'Pour les propriétaires de plusieurs magasins qui veulent une vue consolidée.',
+    JSON.stringify(['Tout Pro', 'Jusqu’à 5 magasins', '50 comptes employés', 'Statistiques régionales dès disponibilité']),
+    5, 50, 1, 1, 3,
+  );
 }

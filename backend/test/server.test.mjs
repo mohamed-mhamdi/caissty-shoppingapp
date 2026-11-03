@@ -26,6 +26,9 @@ test('setup, roles, idempotent sync and dashboard', async (context) => {
   const initialHealth = await request(baseUrl, '/api/health');
   assert.equal(initialHealth.status, 200);
   assert.equal(initialHealth.body.needsSetup, true);
+  const publicSite = await request(baseUrl, '/api/public/site');
+  assert.equal(publicSite.status, 200);
+  assert.equal(publicSite.body.plans.length, 3);
 
   const setup = await request(baseUrl, '/api/setup', {
     method: 'POST',
@@ -47,6 +50,25 @@ test('setup, roles, idempotent sync and dashboard', async (context) => {
   assert.equal(login.status, 200);
   assert.equal(login.body.user.role, 'owner');
   const ownerToken = login.body.token;
+
+  const blockedWithoutSubscription = await request(baseUrl, '/api/dashboard', { token: ownerToken });
+  assert.equal(blockedWithoutSubscription.status, 402);
+  const now = new Date();
+  const nextMonth = new Date(now);
+  nextMonth.setMonth(nextMonth.getMonth() + 1);
+  db.prepare(`
+    INSERT INTO subscriptions
+      (id, organization_id, plan_code, status, current_period_start, current_period_end,
+       next_billing_date, cancel_at_period_end, created_at)
+    VALUES (?, ?, 'pro', 'active', ?, ?, ?, 0, ?)
+  `).run(
+    'test-subscription',
+    login.body.user.organizationId,
+    now.toISOString(),
+    nextMonth.toISOString(),
+    nextMonth.toISOString(),
+    now.toISOString(),
+  );
 
   const employee = await request(baseUrl, '/api/employees', {
     method: 'POST',
@@ -101,6 +123,7 @@ test('setup, roles, idempotent sync and dashboard', async (context) => {
   assert.equal(dashboard.body.summary.saleCount, 1);
   assert.equal(dashboard.body.summary.revenue, 2.4);
   assert.equal(dashboard.body.topProducts[0].productName, 'Yaourt vanille');
+  assert.equal(dashboard.body.entitlements.employeeAnalytics, true);
 });
 
 async function request(baseUrl, path, options = {}) {

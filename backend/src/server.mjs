@@ -35,6 +35,21 @@ export function createCaisstyServer(options = {}) {
         });
       }
 
+      if (request.method === 'GET' && url.pathname === '/api/public/site') {
+        const plans = db.prepare(`
+          SELECT code, name, monthly_price AS monthlyPrice, description, features_json AS features,
+                 max_shops AS maxShops, max_users AS maxUsers
+          FROM plans WHERE active = 1 ORDER BY sort_order
+        `).all().map((plan) => ({ ...normalizeRow(plan), features: JSON.parse(plan.features) }));
+        return json(response, 200, {
+          plans,
+          contact: {
+            phone: process.env.CAISSTY_CONTACT_PHONE ?? '+216 XX XXX XXX',
+            email: process.env.CAISSTY_CONTACT_EMAIL ?? 'contact@caissty.tn',
+          },
+        });
+      }
+
       if (request.method === 'POST' && url.pathname === '/api/setup') {
         return handleSetup(db, request, response);
       }
@@ -51,7 +66,21 @@ export function createCaisstyServer(options = {}) {
 
       if (request.method === 'GET' && url.pathname === '/api/me') {
         const actor = authenticate(db, request);
-        return json(response, 200, { user: publicActor(actor) });
+        return json(response, 200, {
+          user: publicActor(actor),
+          subscription: subscriptionForOrganization(db, actor.organization_id),
+        });
+      }
+
+      if (request.method === 'GET' && url.pathname === '/api/subscription') {
+        const actor = authenticate(db, request);
+        const subscription = subscriptionForOrganization(db, actor.organization_id);
+        const payments = db.prepare(`
+          SELECT id, amount, currency, due_at AS dueAt, paid_at AS paidAt, status, label
+          FROM subscription_payments WHERE organization_id = ?
+          ORDER BY due_at DESC LIMIT 12
+        `).all(actor.organization_id);
+        return json(response, 200, { subscription, payments: normalizeRows(payments) });
       }
 
       if (request.method === 'GET' && url.pathname === '/api/employees') {
@@ -80,7 +109,8 @@ export function createCaisstyServer(options = {}) {
 
       if (request.method === 'GET' && url.pathname === '/api/dashboard') {
         const actor = requireRole(authenticate(db, request), ['owner', 'manager']);
-        return handleDashboard(db, actor, url, response);
+        const subscription = requireActiveSubscription(db, actor.organization_id);
+        return handleDashboard(db, actor, subscription, url, response);
       }
 
       if (request.method === 'GET' && !url.pathname.startsWith('/api/')) {
@@ -249,7 +279,7 @@ async function handleSalesSync(db, actor, request, response) {
   return json(response, 200, { inserted, duplicates, acceptedIds, serverTime: new Date().toISOString() });
 }
 
-function handleDashboard(db, actor, url, response) {
+function handleDashboard(db, actor, subscription, url, response) {
   const days = Math.min(90, Math.max(1, Number(url.searchParams.get('days') ?? 7)));
   const since = new Date(Date.now() - (days - 1) * DAY_MS);
   since.setHours(0, 0, 0, 0);
@@ -296,9 +326,54 @@ function handleDashboard(db, actor, url, response) {
     periodDays: days,
     summary: normalizeRow(summary),
     topProducts: normalizeRows(topProducts),
-    employees: normalizeRows(employees),
+    employees: subscription.entitlements.employeeAnalytics ? normalizeRows(employees) : [],
     daily: normalizeRows(daily),
+    entitlements: subscription.entitlements,
+    lockedFeatures: subscription.entitlements.employeeAnalytics ? [] : ['employeeAnalytics'],
   });
+}
+
+function subscriptionForOrganization(db, organizationId) {
+  const row = db.prepare(`
+    SELECT s.id, s.status, s.current_period_start AS currentPeriodStart,
+           s.current_period_end AS currentPeriodEnd, s.next_billing_date AS nextBillingDate,
+           s.cancel_at_period_end AS cancelAtPeriodEnd, p.code AS planCode, p.name AS planName,
+           p.monthly_price AS monthlyPrice, p.max_shops AS maxShops, p.max_users AS maxUsers,
+           p.employee_analytics AS employeeAnalytics, p.advanced_analytics AS advancedAnalytics
+    FROM subscriptions s JOIN plans p ON p.code = s.plan_code
+    WHERE s.organization_id = ? LIMIT 1
+  `).get(organizationId);
+  if (!row) {
+    return {
+      status: 'inactive',
+      accessGranted: false,
+      planCode: null,
+      planName: null,
+      entitlements: { employeeAnalytics: false, advancedAnalytics: false },
+    };
+  }
+  const normalized = normalizeRow(row);
+  const accessGranted = ['active', 'trialing'].includes(normalized.status)
+    && Date.parse(normalized.currentPeriodEnd) > Date.now();
+  return {
+    ...normalized,
+    accessGranted,
+    cancelAtPeriodEnd: Boolean(normalized.cancelAtPeriodEnd),
+    entitlements: {
+      maxShops: normalized.maxShops,
+      maxUsers: normalized.maxUsers,
+      employeeAnalytics: Boolean(normalized.employeeAnalytics),
+      advancedAnalytics: Boolean(normalized.advancedAnalytics),
+    },
+  };
+}
+
+function requireActiveSubscription(db, organizationId) {
+  const subscription = subscriptionForOrganization(db, organizationId);
+  if (!subscription.accessGranted) {
+    throw httpError(402, 'Un abonnement actif est nécessaire pour consulter ces données.');
+  }
+  return subscription;
 }
 
 function authenticate(db, request) {

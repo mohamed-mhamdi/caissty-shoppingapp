@@ -3,86 +3,86 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Caissty — Tableau de bord</title>
+  <meta name="description" content="Caissty simplifie la caisse, le stock et le suivi des ventes des commerces de proximité.">
+  <title>Caissty — La caisse des commerces de proximité</title>
   <link rel="stylesheet" href="/styles.css">
 </head>
 <body>
-  <header class="topbar">
-    <div class="brand"><span>C</span> Caissty</div>
-    <div id="connection" class="status">Serveur local</div>
+  <header id="public-header" class="site-header">
+    <a class="brand" href="#accueil"><span>C</span><b>Caissty</b></a>
+    <nav><a href="#solution">La solution</a><a href="#pour-qui">Pour qui</a><a href="#tarifs">Tarifs</a><a href="#contact">Contact</a></nav>
+    <button class="small secondary" data-open-account>Mon espace</button>
   </header>
 
-  <main>
-    <section id="setup-view" class="auth-card hidden">
-      <p class="eyebrow">Première configuration</p>
-      <h1>Créer votre espace local</h1>
-      <p class="muted">Toutes les données restent sur ce PC dans un fichier SQLite.</p>
-      <form id="setup-form" class="form-grid">
-        <label>Entreprise<input name="businessName" required value="Caissty Démo"></label>
-        <label>Magasin<input name="shopName" required value="Épicerie Ariana"></label>
-        <label>Région<input name="region" required value="Ariana"></label>
-        <label>Votre nom<input name="ownerName" required></label>
-        <label>Email<input name="ownerEmail" type="email" required></label>
-        <label>Mot de passe<input name="password" type="password" minlength="8" required></label>
-        <button type="submit">Créer l’espace</button>
-      </form>
-      <p id="setup-error" class="error"></p>
+  <main id="landing-view">
+    <section id="accueil" class="hero section-shell">
+      <div class="hero-copy">
+        <p class="eyebrow">Pensé en Tunisie, pour le commerce quotidien</p>
+        <h1>Votre magasin avance.<br><em>Vos chiffres aussi.</em></h1>
+        <p class="hero-text">Caissty réunit la caisse, le stock et le suivi de l’équipe dans une application simple. Elle continue de vendre sans Internet et se synchronise dès que la connexion revient.</p>
+        <div class="hero-actions"><a class="button" href="#tarifs">Voir les formules</a><button class="button secondary" data-open-account>Accéder à mon espace</button></div>
+        <div class="hero-proof"><span><b>Hors ligne</b> pendant la vente</span><span><b>Sur téléphone</b> sans matériel coûteux</span><span><b>En DT</b> et adapté au terrain</span></div>
+      </div>
+      <div class="hero-visual" aria-label="Aperçu du tableau de bord Caissty">
+        <div class="receipt-card"><div class="receipt-head"><span>Caisse ouverte</span><i>En ligne</i></div><strong>486,750 DT</strong><small>Chiffre d’affaires aujourd’hui</small><div class="mini-chart"><b></b><b></b><b></b><b></b><b></b><b></b><b></b></div><div class="receipt-line"><span>72 ventes</span><span>6,760 DT / panier</span></div></div>
+        <div class="product-note"><span>Produit tendance</span><b>Natilait Yaourt Fraise</b><small>+18 % cette semaine</small></div>
+      </div>
     </section>
 
-    <section id="login-view" class="auth-card hidden">
-      <p class="eyebrow">Espace propriétaire</p>
-      <h1>Vos ventes, simplement</h1>
-      <p class="muted">Connectez-vous au serveur qui fonctionne sur votre PC.</p>
-      <form id="login-form">
-        <label>Email<input name="email" type="email" required></label>
-        <label>Mot de passe<input name="password" type="password" required></label>
-        <button type="submit">Se connecter</button>
-      </form>
-      <p id="login-error" class="error"></p>
+    <section id="solution" class="section-shell section-block">
+      <div class="section-intro"><div><p class="eyebrow">Le travail utile, sans détour</p><h2>Moins de saisie à la caisse.<br>Plus de contrôle après la fermeture.</h2></div></div>
+      <div class="benefit-grid">
+        <article><span>01</span><h3>Encaisser rapidement</h3><p>Scannez le code-barres, corrigez la quantité et passez au client suivant. La caisse reste utilisable lorsque le réseau coupe.</p></article>
+        <article><span>02</span><h3>Suivre sans surveiller</h3><p>Le propriétaire consulte le total, les produits vendus et l’activité de chaque caissier depuis son espace.</p></article>
+        <article><span>03</span><h3>Préparer demain</h3><p>Les données de vente deviennent des alertes de stock et, progressivement, des recommandations d’achat compréhensibles.</p></article>
+      </div>
+      <div class="feature-strip"><div><b>Reconnaissance produit</b><span>Code-barres, texte et image</span></div><div><b>Synchronisation sûre</b><span>Pas de vente envoyée deux fois</span></div><div><b>Comptes employés</b><span>Un accès adapté à chaque rôle</span></div><div><b>Vue propriétaire</b><span>Sur ordinateur ou téléphone</span></div></div>
     </section>
 
-    <section id="dashboard-view" class="hidden">
-      <div class="dashboard-heading">
-        <div>
-          <p class="eyebrow">Vue propriétaire</p>
-          <h1 id="welcome">Tableau de bord</h1>
-          <p id="shop-name" class="muted"></p>
-        </div>
-        <div class="actions">
-          <select id="period" aria-label="Période">
-            <option value="7">7 derniers jours</option>
-            <option value="14">14 derniers jours</option>
-            <option value="30">30 derniers jours</option>
-          </select>
-          <button id="logout" class="secondary">Déconnexion</button>
-        </div>
-      </div>
+    <section id="pour-qui" class="audience-section"><div class="section-shell audience-inner">
+      <div><p class="eyebrow light">À qui s’adresse Caissty ?</p><h2>Aux commerces où chaque minute compte.</h2><p>Pas besoin d’un service informatique. Caissty est conçu pour être pris en main par le propriétaire et son équipe, directement sur leurs appareils.</p></div>
+      <div class="audience-list"><span>Épiceries et supérettes</span><span>Kiosques et points de vente</span><span>Boulangeries et snacks</span><span>Commerces avec plusieurs caissiers</span><span>Petits réseaux de magasins</span></div>
+    </div></section>
 
-      <div class="metrics">
-        <article><span>Chiffre d’affaires</span><strong id="revenue">—</strong></article>
-        <article><span>Ventes</span><strong id="sale-count">—</strong></article>
-        <article><span>Panier moyen</span><strong id="average-basket">—</strong></article>
-        <article><span>Synchronisation</span><strong class="green">Active</strong></article>
-      </div>
+    <section id="tarifs" class="section-shell section-block pricing-section">
+      <div class="section-intro centered"><p class="eyebrow">Des tarifs lisibles</p><h2>Commencez petit. Équipez-vous à votre rythme.</h2><p>Prix mensuels indicatifs pour le prototype. Aucun prélèvement n’est effectué sur ce site de démonstration.</p></div>
+      <div id="public-plans" class="plans"></div>
+      <p class="pricing-note">Installation du prototype : 0 DT · Résiliation à la fin de la période · Les tarifs définitifs seront validés avant le lancement.</p>
+    </section>
 
-      <div class="grid">
-        <article class="panel wide">
-          <div class="panel-title"><h2>Évolution des ventes</h2><span>DT par jour</span></div>
-          <div id="chart" class="chart"></div>
-        </article>
-
-        <article class="panel">
-          <div class="panel-title"><h2>Meilleurs produits</h2><span>Quantité</span></div>
-          <div id="products" class="list"></div>
-        </article>
-
-        <article class="panel">
-          <div class="panel-title"><h2>Équipe</h2><span>Ventes</span></div>
-          <div id="employees" class="list"></div>
-        </article>
-      </div>
+    <section id="contact" class="section-shell contact-section">
+      <div><p class="eyebrow light">Parlons de votre magasin</p><h2>Une question, un besoin particulier ou une démonstration ?</h2><p>Expliquez-nous votre façon de travailler. C’est le meilleur moyen de construire un outil réellement utile.</p></div>
+      <div class="contact-actions"><a id="contact-phone" class="contact-link" href="#"><span>Téléphone</span><b>+216 XX XXX XXX</b></a><a id="contact-email" class="contact-link" href="#"><span>Email</span><b>contact@caissty.tn</b></a></div>
     </section>
   </main>
+
+  <main id="setup-view" class="auth-layout hidden"><section class="auth-card">
+    <button class="back-link" data-public-site>← Retour au site</button><p class="eyebrow">Première configuration</p><h1>Créer l’espace propriétaire</h1><p class="muted">Les informations restent sur ce PC pendant le prototype.</p>
+    <form id="setup-form" class="form-grid"><label>Entreprise<input name="businessName" required value="Caissty Démo"></label><label>Magasin<input name="shopName" required value="Épicerie Ariana"></label><label>Région<input name="region" required value="Ariana"></label><label>Votre nom<input name="ownerName" required></label><label>Email<input name="ownerEmail" type="email" required></label><label>Mot de passe<input name="password" type="password" minlength="8" required></label><button type="submit">Créer mon espace</button></form><p id="setup-error" class="error"></p>
+  </section></main>
+
+  <main id="login-view" class="auth-layout hidden"><section class="auth-card login-card">
+    <button class="back-link" data-public-site>← Retour au site</button><div class="auth-logo">C</div><p class="eyebrow">Espace sécurisé</p><h1>Bienvenue chez vous.</h1><p class="muted">Utilisez le compte attribué par le propriétaire du magasin.</p>
+    <form id="login-form"><label>Email<input name="email" type="email" autocomplete="username" required></label><label>Mot de passe<input name="password" type="password" autocomplete="current-password" required></label><button type="submit">Se connecter</button></form><p id="login-error" class="error"></p><p class="local-note">Prototype local · vos données restent sur ce PC</p>
+  </section></main>
+
+  <main id="portal-view" class="portal hidden">
+    <aside class="portal-sidebar"><div class="brand inverse"><span>C</span><b>Caissty</b></div><nav><button class="active" data-portal-tab="overview">Vue générale</button><button data-portal-tab="billing">Abonnement</button><button data-public-site>Voir le site public</button></nav><div class="portal-user"><span id="user-initial">M</span><div><b id="portal-user-name">—</b><small id="portal-user-role">—</small></div></div><button id="logout" class="logout-button">Déconnexion</button></aside>
+    <section class="portal-content">
+      <div id="subscription-wall" class="hidden"><div class="wall-heading"><p class="eyebrow">Compte accessible</p><h1>Choisissez une formule pour ouvrir vos données.</h1><p>Votre compte fonctionne, mais les ventes, employés et analyses restent protégés tant qu’aucun abonnement n’est actif.</p></div><div id="locked-plans" class="plans compact"></div><div class="preview-lock"><div class="fake-metric"></div><div class="fake-metric"></div><div class="fake-panel"></div><div class="lock-label">Données verrouillées</div></div></div>
+
+      <div id="overview-tab" class="portal-tab hidden">
+        <div class="dashboard-heading"><div><p class="eyebrow">Vue propriétaire</p><h1 id="welcome">Tableau de bord</h1><p id="shop-name" class="muted"></p></div><select id="period" aria-label="Période"><option value="7">7 derniers jours</option><option value="14">14 derniers jours</option><option value="30">30 derniers jours</option><option value="90">90 derniers jours</option></select></div>
+        <div class="subscription-banner"><div><span id="plan-badge">Abonnement</span><b id="plan-summary">—</b></div><button data-portal-tab="billing" class="small secondary">Gérer</button></div>
+        <div class="metrics"><article><span>Chiffre d’affaires</span><strong id="revenue">—</strong></article><article><span>Ventes</span><strong id="sale-count">—</strong></article><article><span>Panier moyen</span><strong id="average-basket">—</strong></article><article><span>Synchronisation</span><strong class="green">Active</strong></article></div>
+        <div class="dashboard-grid"><article class="panel wide"><div class="panel-title"><h2>Évolution des ventes</h2><span>DT par jour</span></div><div id="chart" class="chart"></div></article><article class="panel"><div class="panel-title"><h2>Meilleurs produits</h2><span>Quantité</span></div><div id="products" class="list"></div></article><article id="employee-panel" class="panel"><div class="panel-title"><h2>Équipe</h2><span>Ventes</span></div><div id="employees" class="list"></div><div class="feature-lock hidden">Disponible avec Pro</div></article></div>
+      </div>
+
+      <div id="billing-tab" class="portal-tab hidden"><div class="dashboard-heading"><div><p class="eyebrow">Facturation</p><h1>Abonnement et échéances</h1><p class="muted">Aucun paiement réel n’est traité dans ce prototype.</p></div></div><div id="current-subscription" class="current-plan"></div><article class="panel"><div class="panel-title"><h2>Historique et prochains mois</h2><span>Montants en DT</span></div><div id="payments" class="payment-list"></div></article></div>
+    </section>
+  </main>
+
+  <footer id="public-footer"><div class="brand inverse"><span>C</span><b>Caissty</b></div><p>La caisse pratique des commerces de proximité.</p><small>Prototype 2026 · Ariana, Tunisie</small></footer>
   <script type="module" src="/app.js"></script>
 </body>
 </html>

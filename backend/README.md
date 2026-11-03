@@ -19,6 +19,13 @@ Compte de démonstration propriétaire :
 - email : `boss@caissty.local`
 - mot de passe : `CaisstyDemo2026!`
 
+Ce compte possède une formule Pro active et plusieurs échéances mensuelles fictives.
+
+Compte sans abonnement pour tester le verrouillage :
+
+- email : `visitor@caissty.local`
+- mot de passe : `CaisstyDemo2026!`
+
 Le compte est uniquement destiné à une démonstration locale. Il faut créer un vrai mot de passe avant toute mise en ligne.
 
 ## Première configuration sans données de démonstration
@@ -49,15 +56,31 @@ La base locale est ignorée par Git afin qu'aucune vente ou aucun mot de passe n
 ## API disponible
 
 - `GET /api/health`
+- `GET /api/public/site`
 - `POST /api/setup`
 - `POST /api/auth/login`
 - `POST /api/auth/logout`
 - `GET /api/me`
+- `GET /api/subscription`
 - `GET/POST /api/employees`
 - `POST /api/sync/sales`
 - `GET /api/dashboard?days=7`
 
 La synchronisation accepte jusqu'à 100 ventes par lot. L'identifiant de vente fourni par le téléphone est idempotent : renvoyer le même lot ne crée pas de doublon.
+
+Le tableau de bord vérifie également l'abonnement côté serveur. Masquer les cartes dans le navigateur ne constitue donc pas la seule protection : un compte inactif reçoit une réponse HTTP `402` lorsqu'il tente de lire les statistiques.
+
+## Coordonnées affichées sur le site
+
+Le numéro et l'email sont configurables au démarrage :
+
+```powershell
+$env:CAISSTY_CONTACT_PHONE="+216 12 345 678"
+$env:CAISSTY_CONTACT_EMAIL="contact@votre-domaine.tn"
+npm start
+```
+
+Sans cette configuration, le site affiche des coordonnées temporaires qu'il faut remplacer avant une présentation publique.
 
 ## Tests
 

@@ -9,11 +9,7 @@ const databasePath = process.env.CAISSTY_DB ?? join(moduleDirectory, '..', 'data
 const db = openDatabase(databasePath);
 const existing = Number(db.prepare('SELECT COUNT(*) AS count FROM users').get().count);
 
-if (existing > 0) {
-  console.log('La base contient déjà des utilisateurs. Démonstration non ajoutée.');
-  process.exit(0);
-}
-
+if (existing === 0) {
 const ids = {
   organization: randomUUID(),
   shop: randomUUID(),
@@ -87,12 +83,94 @@ try {
 } catch (error) {
   db.exec('ROLLBACK');
   throw error;
-} finally {
-  db.close();
 }
+}
+
+const demoOrganization = db.prepare("SELECT id FROM organizations WHERE name = 'Caissty Démo' LIMIT 1").get();
+if (demoOrganization) {
+  const subscriptionId = randomUUID();
+  const periodStart = new Date();
+  const periodEnd = addMonths(periodStart, 1);
+  db.prepare(`
+    INSERT OR IGNORE INTO subscriptions
+      (id, organization_id, plan_code, status, current_period_start, current_period_end,
+       next_billing_date, cancel_at_period_end, created_at)
+    VALUES (?, ?, 'pro', 'active', ?, ?, ?, 0, ?)
+  `).run(
+    subscriptionId,
+    demoOrganization.id,
+    periodStart.toISOString(),
+    periodEnd.toISOString(),
+    periodEnd.toISOString(),
+    periodStart.toISOString(),
+  );
+  const subscription = db.prepare('SELECT id FROM subscriptions WHERE organization_id = ?')
+    .get(demoOrganization.id);
+  const insertPayment = db.prepare(`
+    INSERT OR IGNORE INTO subscription_payments
+      (id, organization_id, subscription_id, amount, currency, due_at, paid_at, status, label, created_at)
+    VALUES (?, ?, ?, 59, 'TND', ?, ?, ?, ?, ?)
+  `);
+  const paidDate = addMonths(periodStart, -1);
+  insertPayment.run(
+    `demo-paid-${demoOrganization.id}`,
+    demoOrganization.id,
+    subscription.id,
+    paidDate.toISOString(),
+    paidDate.toISOString(),
+    'paid',
+    'Abonnement Pro — mois précédent',
+    periodStart.toISOString(),
+  );
+  for (let month = 1; month <= 3; month += 1) {
+    const dueDate = addMonths(periodStart, month);
+    insertPayment.run(
+      `demo-future-${month}-${demoOrganization.id}`,
+      demoOrganization.id,
+      subscription.id,
+      dueDate.toISOString(),
+      null,
+      'scheduled',
+      `Abonnement Pro — échéance ${month}`,
+      periodStart.toISOString(),
+    );
+  }
+}
+
+if (!db.prepare("SELECT id FROM users WHERE email = 'visitor@caissty.local'").get()) {
+  const organizationId = randomUUID();
+  const shopId = randomUUID();
+  const userId = randomUUID();
+  const createdAt = new Date().toISOString();
+  db.exec('BEGIN IMMEDIATE');
+  try {
+    db.prepare('INSERT INTO organizations VALUES (?, ?, ?)')
+      .run(organizationId, 'Commerce Sans Abonnement', createdAt);
+    db.prepare('INSERT INTO shops VALUES (?, ?, ?, ?, ?)')
+      .run(shopId, organizationId, 'Magasin découverte', 'Ariana', createdAt);
+    db.prepare('INSERT INTO users VALUES (?, ?, ?, ?, 1, ?)')
+      .run(userId, 'visitor@caissty.local', 'Compte découverte', hashPassword('CaisstyDemo2026!'), createdAt);
+    db.prepare('INSERT INTO memberships VALUES (?, ?, ?, ?)')
+      .run(userId, organizationId, shopId, 'owner');
+    db.exec('COMMIT');
+  } catch (error) {
+    db.exec('ROLLBACK');
+    throw error;
+  }
+}
+
+db.close();
 
 console.log('Démonstration Caissty créée.');
 console.log('Propriétaire : boss@caissty.local');
 console.log('Mot de passe : CaisstyDemo2026!');
+console.log('Sans abonnement : visitor@caissty.local');
+console.log('Mot de passe : CaisstyDemo2026!');
+
+function addMonths(date, months) {
+  const result = new Date(date);
+  result.setMonth(result.getMonth() + months);
+  return result;
+}
 console.log('Caissière : cashier@caissty.local');
 console.log('Mot de passe : CaisstyDemo2026!');
