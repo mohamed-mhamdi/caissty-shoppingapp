@@ -1,0 +1,116 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { once } from 'node:events';
+import { createCaisstyServer } from '../src/server.mjs';
+
+test('setup, roles, idempotent sync and dashboard', async (context) => {
+  const directory = mkdtempSync(join(tmpdir(), 'caissty-backend-test-'));
+  const { server, db } = createCaisstyServer({
+    databasePath: join(directory, 'test.db'),
+    allowedOrigin: 'http://localhost',
+  });
+  server.listen(0, '127.0.0.1');
+  await once(server, 'listening');
+  const address = server.address();
+  const baseUrl = `http://127.0.0.1:${address.port}`;
+  context.after(async () => {
+    server.close();
+    await once(server, 'close');
+    db.close();
+    rmSync(directory, { recursive: true, force: true });
+  });
+
+  const initialHealth = await request(baseUrl, '/api/health');
+  assert.equal(initialHealth.status, 200);
+  assert.equal(initialHealth.body.needsSetup, true);
+
+  const setup = await request(baseUrl, '/api/setup', {
+    method: 'POST',
+    body: {
+      businessName: 'Test Commerce',
+      shopName: 'Test Ariana',
+      region: 'Ariana',
+      ownerName: 'Owner',
+      ownerEmail: 'owner@example.test',
+      password: 'StrongPassword123!',
+    },
+  });
+  assert.equal(setup.status, 201);
+
+  const login = await request(baseUrl, '/api/auth/login', {
+    method: 'POST',
+    body: { email: 'owner@example.test', password: 'StrongPassword123!' },
+  });
+  assert.equal(login.status, 200);
+  assert.equal(login.body.user.role, 'owner');
+  const ownerToken = login.body.token;
+
+  const employee = await request(baseUrl, '/api/employees', {
+    method: 'POST',
+    token: ownerToken,
+    body: {
+      email: 'cashier@example.test',
+      displayName: 'Cashier',
+      password: 'CashierPassword123!',
+      role: 'cashier',
+    },
+  });
+  assert.equal(employee.status, 201);
+
+  const cashierLogin = await request(baseUrl, '/api/auth/login', {
+    method: 'POST',
+    body: { email: 'cashier@example.test', password: 'CashierPassword123!' },
+  });
+  const cashierToken = cashierLogin.body.token;
+  const forbiddenDashboard = await request(baseUrl, '/api/dashboard', { token: cashierToken });
+  assert.equal(forbiddenDashboard.status, 403);
+
+  const saleId = 'phone-sale-0001';
+  const syncBody = {
+    deviceId: 'android-test-phone',
+    sales: [{
+      id: saleId,
+      soldAt: new Date().toISOString(),
+      paymentMethod: 'CASH',
+      lines: [
+        { barcode: '619000000001', productName: 'Yaourt vanille', quantity: 2, unitPrice: 0.75 },
+        { barcode: '619000000002', productName: 'Eau 1.5 L', quantity: 1, unitPrice: 0.9 },
+      ],
+    }],
+  };
+  const firstSync = await request(baseUrl, '/api/sync/sales', {
+    method: 'POST', token: cashierToken, body: syncBody,
+  });
+  assert.deepEqual(
+    { inserted: firstSync.body.inserted, duplicates: firstSync.body.duplicates },
+    { inserted: 1, duplicates: 0 },
+  );
+  const retrySync = await request(baseUrl, '/api/sync/sales', {
+    method: 'POST', token: cashierToken, body: syncBody,
+  });
+  assert.deepEqual(
+    { inserted: retrySync.body.inserted, duplicates: retrySync.body.duplicates },
+    { inserted: 0, duplicates: 1 },
+  );
+
+  const dashboard = await request(baseUrl, '/api/dashboard?days=7', { token: ownerToken });
+  assert.equal(dashboard.status, 200);
+  assert.equal(dashboard.body.summary.saleCount, 1);
+  assert.equal(dashboard.body.summary.revenue, 2.4);
+  assert.equal(dashboard.body.topProducts[0].productName, 'Yaourt vanille');
+});
+
+async function request(baseUrl, path, options = {}) {
+  const response = await fetch(`${baseUrl}${path}`, {
+    method: options.method ?? 'GET',
+    headers: {
+      ...(options.body ? { 'Content-Type': 'application/json' } : {}),
+      ...(options.token ? { Authorization: `Bearer ${options.token}` } : {}),
+    },
+    body: options.body ? JSON.stringify(options.body) : undefined,
+  });
+  return { status: response.status, body: await response.json() };
+}

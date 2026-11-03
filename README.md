@@ -32,3 +32,9 @@ Ouvrir le dossier dans Android Studio, laisser Gradle synchroniser le projet, pu
 ```
 
 L'APK généré se trouve dans `app/build/outputs/apk/debug/`.
+
+## Backend local de démonstration
+
+Le dossier `backend/` contient le prototype cloud qui fonctionne entièrement sur un PC Windows avec Node.js et SQLite : comptes propriétaire/caissier, synchronisation des ventes et tableau de bord web.
+
+Voir [backend/README.md](backend/README.md) pour le démarrage et la connexion du téléphone sur le même Wi-Fi.

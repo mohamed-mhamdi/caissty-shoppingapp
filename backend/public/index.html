@@ -1,0 +1,88 @@
+<!doctype html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Caissty — Tableau de bord</title>
+  <link rel="stylesheet" href="/styles.css">
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand"><span>C</span> Caissty</div>
+    <div id="connection" class="status">Serveur local</div>
+  </header>
+
+  <main>
+    <section id="setup-view" class="auth-card hidden">
+      <p class="eyebrow">Première configuration</p>
+      <h1>Créer votre espace local</h1>
+      <p class="muted">Toutes les données restent sur ce PC dans un fichier SQLite.</p>
+      <form id="setup-form" class="form-grid">
+        <label>Entreprise<input name="businessName" required value="Caissty Démo"></label>
+        <label>Magasin<input name="shopName" required value="Épicerie Ariana"></label>
+        <label>Région<input name="region" required value="Ariana"></label>
+        <label>Votre nom<input name="ownerName" required></label>
+        <label>Email<input name="ownerEmail" type="email" required></label>
+        <label>Mot de passe<input name="password" type="password" minlength="8" required></label>
+        <button type="submit">Créer l’espace</button>
+      </form>
+      <p id="setup-error" class="error"></p>
+    </section>
+
+    <section id="login-view" class="auth-card hidden">
+      <p class="eyebrow">Espace propriétaire</p>
+      <h1>Vos ventes, simplement</h1>
+      <p class="muted">Connectez-vous au serveur qui fonctionne sur votre PC.</p>
+      <form id="login-form">
+        <label>Email<input name="email" type="email" required></label>
+        <label>Mot de passe<input name="password" type="password" required></label>
+        <button type="submit">Se connecter</button>
+      </form>
+      <p id="login-error" class="error"></p>
+    </section>
+
+    <section id="dashboard-view" class="hidden">
+      <div class="dashboard-heading">
+        <div>
+          <p class="eyebrow">Vue propriétaire</p>
+          <h1 id="welcome">Tableau de bord</h1>
+          <p id="shop-name" class="muted"></p>
+        </div>
+        <div class="actions">
+          <select id="period" aria-label="Période">
+            <option value="7">7 derniers jours</option>
+            <option value="14">14 derniers jours</option>
+            <option value="30">30 derniers jours</option>
+          </select>
+          <button id="logout" class="secondary">Déconnexion</button>
+        </div>
+      </div>
+
+      <div class="metrics">
+        <article><span>Chiffre d’affaires</span><strong id="revenue">—</strong></article>
+        <article><span>Ventes</span><strong id="sale-count">—</strong></article>
+        <article><span>Panier moyen</span><strong id="average-basket">—</strong></article>
+        <article><span>Synchronisation</span><strong class="green">Active</strong></article>
+      </div>
+
+      <div class="grid">
+        <article class="panel wide">
+          <div class="panel-title"><h2>Évolution des ventes</h2><span>DT par jour</span></div>
+          <div id="chart" class="chart"></div>
+        </article>
+
+        <article class="panel">
+          <div class="panel-title"><h2>Meilleurs produits</h2><span>Quantité</span></div>
+          <div id="products" class="list"></div>
+        </article>
+
+        <article class="panel">
+          <div class="panel-title"><h2>Équipe</h2><span>Ventes</span></div>
+          <div id="employees" class="list"></div>
+        </article>
+      </div>
+    </section>
+  </main>
+  <script type="module" src="/app.js"></script>
+</body>
+</html>

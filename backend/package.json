@@ -1,0 +1,14 @@
+{
+  "name": "caissty-local-backend",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=24"
+  },
+  "scripts": {
+    "start": "node src/server.mjs",
+    "demo": "node src/seed-demo.mjs",
+    "test": "node --test"
+  }
+}
