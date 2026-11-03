@@ -9,6 +9,7 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.*
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ExitToApp
 import androidx.compose.material.icons.automirrored.filled.List
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
@@ -18,6 +19,8 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.core.content.ContextCompat
+import android.content.pm.PackageManager
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.example.myapplication.db.SettingsEntity
 import com.example.myapplication.domain.model.SubscriptionStatus
@@ -67,15 +70,12 @@ fun MainContainer() {
             )
         }
         SubscriptionStatus.Active, is SubscriptionStatus.OfflineGrace -> {
-            AppPrincipale()
+            AppPrincipale(onLogout = { authViewModel.logout() })
         }
         else -> {
             SubscriptionBlockingScreen(
                 status = subStatus!!,
-                onLogout = { 
-                    // logout logic
-                    authViewModel.checkSubscription() // Refresh
-                },
+                onLogout = { authViewModel.logout() },
                 onRetry = { authViewModel.checkSubscription() }
             )
         }
@@ -84,7 +84,7 @@ fun MainContainer() {
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun AppPrincipale() {
+fun AppPrincipale(onLogout: () -> Unit = {}) {
     val caisseViewModel: CaisseViewModel = viewModel()
     val settingsViewModel: SettingsViewModel = viewModel()
     val salesViewModel: SalesViewModel = viewModel()
@@ -103,12 +103,25 @@ fun AppPrincipale() {
     
     var produitAmodifier by remember { mutableStateOf<Produit?>(null) }
 
+    var cameraAutorisee by remember {
+        mutableStateOf(
+            ContextCompat.checkSelfPermission(context, android.Manifest.permission.CAMERA) ==
+                PackageManager.PERMISSION_GRANTED
+        )
+    }
+
     val permissionLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestPermission()
     ) { isGranted ->
+        cameraAutorisee = isGranted
         if (isGranted) {
             if (ecranActuel == Ecran.AJOUT) showScannerOverlay = true
         }
+    }
+
+    // La caisse affiche la caméra dès l'ouverture : on demande la permission tout de suite
+    LaunchedEffect(Unit) {
+        if (!cameraAutorisee) permissionLauncher.launch(android.Manifest.permission.CAMERA)
     }
 
     ModalNavigationDrawer(
@@ -189,6 +202,15 @@ fun AppPrincipale() {
                     },
                     icon = { Icon(Icons.Default.Info, null) }
                 )
+                NavigationDrawerItem(
+                    label = { Text("Se déconnecter") },
+                    selected = false,
+                    onClick = {
+                        scope.launch { drawerState.close() }
+                        onLogout()
+                    },
+                    icon = { Icon(Icons.AutoMirrored.Filled.ExitToApp, null) }
+                )
             }
         }
     ) {
@@ -233,9 +255,24 @@ fun AppPrincipale() {
                         flashActive = caisseViewModel.flashActive.value,
                         onBarcodeDetected = { code -> caisseViewModel.scanProduit(code) },
                         onCodeManuelValide = { code -> caisseViewModel.scanProduit(code) },
+                        onReconnaitreProduit = { bitmap ->
+                            caisseViewModel.reconnaitreProduit(bitmap)
+                        },
                         onCheckout = { 
                             caisseViewModel.encaisser(settings?.stockManagement ?: false)
-                        }
+                        },
+                        cameraAutorisee = cameraAutorisee,
+                        onDemanderCamera = {
+                            permissionLauncher.launch(android.Manifest.permission.CAMERA)
+                        },
+                        codeInconnu = caisseViewModel.codeInconnu.value,
+                        onAjouterCodeInconnu = { code ->
+                            caisseViewModel.ignorerCodeInconnu()
+                            produitAmodifier = null
+                            scannedCodeForAjout = code
+                            ecranActuel = Ecran.AJOUT
+                        },
+                        onIgnorerCodeInconnu = { caisseViewModel.ignorerCodeInconnu() }
                     )
                     Ecran.AJOUT -> EcranAjout(
                         produits = allProduits,
@@ -252,7 +289,8 @@ fun AppPrincipale() {
                         },
                         onScannerClic = {
                             permissionLauncher.launch(android.Manifest.permission.CAMERA)
-                        }
+                        },
+                        onCodeBarreScanne = { code -> caisseViewModel.chercherDansCatalogue(code) }
                     )
                     Ecran.LISTE_PRODUITS -> ProduitListScreen(
                         produits = allProduits,

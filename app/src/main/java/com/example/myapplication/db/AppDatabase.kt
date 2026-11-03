@@ -10,15 +10,18 @@ import androidx.room.RoomDatabase
         ProduitEntity::class,
         VenteEntity::class,
         VenteDetailEntity::class,
-        SettingsEntity::class
+        SettingsEntity::class,
+        CatalogProduitEntity::class
+
     ],
-    version = 2,
+    version = 3,
     exportSchema = false
 )
 abstract class AppDatabase : RoomDatabase() {
     abstract fun produitDao(): ProduitDao
     abstract fun venteDao(): VenteDao
     abstract fun settingsDao(): SettingsDao
+    abstract fun catalogProduitDao(): CatalogProduitDao
 
     companion object {
         @Volatile

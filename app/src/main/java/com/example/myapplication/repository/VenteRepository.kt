@@ -8,8 +8,6 @@ class VenteRepository(private val venteDao: VenteDao) {
     val allVentes: Flow<List<VenteWithDetails>> = venteDao.getAllVentesWithDetails()
 
     suspend fun insertVente(vente: VenteEntity, details: List<VenteDetailEntity>) {
-        val venteId = venteDao.insertVente(vente)
-        val detailsWithId = details.map { it.copy(venteId = venteId) }
-        venteDao.insertVenteDetails(detailsWithId)
+        venteDao.insertVenteAvecDetails(vente, details)
     }
 }

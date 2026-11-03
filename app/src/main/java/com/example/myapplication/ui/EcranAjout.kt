@@ -36,7 +36,8 @@ fun EcranAjout(
     initialCodeBarre: String = "",
     settings: SettingsEntity,
     onEnregistrer: (Produit) -> Unit,
-    onScannerClic: () -> Unit
+    onScannerClic: () -> Unit,
+    onCodeBarreScanne: suspend (String) -> com.example.myapplication.repository.ProduitCatalogue? = { null }
 ) {
     // Initialiser les états avec les valeurs du produit si on est en mode modification
     var codeBarre by remember(produitAmodifier, initialCodeBarre) { 
@@ -62,7 +63,21 @@ fun EcranAjout(
     ) { bitmap ->
         if (bitmap != null) capturedPhoto = bitmap
     }
-
+// Prefill automatique depuis le catalogue de reference quand un code-barres
+// inconnu est scanne en mode "nouveau produit"
+    LaunchedEffect(initialCodeBarre) {
+        if (produitAmodifier == null && initialCodeBarre.isNotBlank()) {
+            val trouve = onCodeBarreScanne(initialCodeBarre)
+            if (trouve != null) {
+                nom = trouve.nom
+                if (trouve.photo != null) {
+                    capturedPhoto = trouve.photo
+                }
+                // Le prix (prix/prixPaquet/prixUnite) reste tel quel (vide) :
+                // c'est au commercant de le saisir, comme demande.
+            }
+        }
+    }
     LazyColumn(
         modifier = Modifier
             .fillMaxSize()

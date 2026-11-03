@@ -8,9 +8,7 @@ plugins {
 android {
     namespace = "com.example.myapplication"
     compileSdk {
-        version = release(36) {
-            minorApiLevel = 1
-        }
+        version = release(37)
     }
 
     defaultConfig {
@@ -19,6 +17,12 @@ android {
         targetSdk = 36
         versionCode = 1
         versionName = "1.0"
+
+        // APK de test pour telephones Android : evite d'embarquer les grosses
+        // bibliotheques IA x86 reservees aux emulateurs.
+        ndk {
+            abiFilters += listOf("armeabi-v7a", "arm64-v8a")
+        }
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
@@ -56,6 +60,10 @@ dependencies {
 
     // ML Kit
     implementation(libs.mlkit.barcode.scanning)
+    implementation(libs.mlkit.text.recognition)
+
+    // Reconnaissance visuelle locale (le modele et l'index sont inclus dans l'APK)
+    implementation(libs.mediapipe.tasks.vision)
 
     // Room
     implementation(libs.androidx.room.runtime)
@@ -68,7 +76,7 @@ dependencies {
     implementation(libs.androidx.lifecycle.runtime.ktx)
     implementation(libs.androidx.lifecycle.runtime.compose)
     implementation(libs.androidx.lifecycle.viewmodel.compose)
-    implementation(libs.mp.android.chart)
+    // MPAndroidChart retire : jamais utilise, et JitPack fait souvent echouer le build
 
     // Hilt
     implementation(libs.hilt.android)
