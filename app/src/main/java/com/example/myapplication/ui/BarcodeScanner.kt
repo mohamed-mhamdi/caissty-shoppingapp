@@ -12,7 +12,10 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -23,11 +26,15 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.google.mlkit.vision.barcode.BarcodeScannerOptions
 import com.google.mlkit.vision.barcode.BarcodeScanning
 import com.google.mlkit.vision.barcode.common.Barcode
+import com.google.mlkit.vision.text.TextRecognition
+import com.google.mlkit.vision.text.latin.TextRecognizerOptions
 
 @Composable
 fun BarcodeScannerView(
     triggerFlash: Boolean = false,
     showCloseButton: Boolean = true,
+    recognizeText: Boolean = false,
+    onTextDetected: (String) -> Unit = {},
     onBarcodeDetected: (String) -> Unit,
     onClose: () -> Unit
 ) {
@@ -49,6 +56,10 @@ fun BarcodeScannerView(
             .build()
     }
     val barcodeScanner = remember { BarcodeScanning.getClient(scannerOptions) }
+    val textRecognizer = remember {
+        TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS)
+    }
+    var textDelivered by remember(recognizeText) { mutableStateOf(false) }
 
     val cameraController = remember {
         LifecycleCameraController(context)
@@ -62,11 +73,16 @@ fun BarcodeScannerView(
         }
     }
 
-    DisposableEffect(lifecycleOwner) {
+    DisposableEffect(lifecycleOwner, recognizeText) {
+        val detectors = if (recognizeText) {
+            listOf(barcodeScanner, textRecognizer)
+        } else {
+            listOf(barcodeScanner)
+        }
         cameraController.setImageAnalysisAnalyzer(
             executor,
             MlKitAnalyzer(
-                listOf(barcodeScanner),
+                detectors,
                 COORDINATE_SYSTEM_VIEW_REFERENCED,
                 executor
             ) { result: MlKitAnalyzer.Result? ->
@@ -78,6 +94,14 @@ fun BarcodeScannerView(
                             onBarcodeDetected(firstBarcode)
                         }
                     }
+
+                    if (recognizeText && !textDelivered) {
+                        val recognizedText = result?.getValue(textRecognizer)?.text
+                        if (!recognizedText.isNullOrBlank()) {
+                            textDelivered = true
+                            onTextDetected(recognizedText)
+                        }
+                    }
                 } catch (e: Exception) {
                     android.util.Log.e("BarcodeScanner", "ML Kit Error", e)
                 }
@@ -86,6 +110,13 @@ fun BarcodeScannerView(
         cameraController.bindToLifecycle(lifecycleOwner)
         onDispose {
             cameraController.unbind()
+        }
+    }
+
+    DisposableEffect(barcodeScanner, textRecognizer) {
+        onDispose {
+            barcodeScanner.close()
+            textRecognizer.close()
         }
     }
 

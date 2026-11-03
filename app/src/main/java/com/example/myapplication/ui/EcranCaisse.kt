@@ -28,8 +28,11 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.myapplication.db.SettingsEntity
 import com.example.myapplication.model.*
+import com.example.myapplication.recognition.ProductTextMatch
+import com.example.myapplication.recognition.ProductTextMatcher
 import com.example.myapplication.ui.theme.Moutarde
 import com.example.myapplication.ui.theme.VertPrincipal
+import kotlinx.coroutines.delay
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -56,6 +59,10 @@ fun EcranCaisse(
     var menuOuvert by remember { mutableStateOf(false) }
     var scannerVisible by remember { mutableStateOf(true) }
     var ligneSelectionnee by remember { mutableStateOf<LignePanier?>(null) }
+    var reconnaissanceTexteActive by remember { mutableStateOf(false) }
+    var resultatsReconnaissance by remember { mutableStateOf<List<ProductTextMatch>>(emptyList()) }
+    var texteDetecte by remember { mutableStateOf("") }
+    var messageReconnaissance by remember { mutableStateOf<String?>(null) }
 
     val nombreArticles = panier.lignes.sumOf { it.quantite }
     val filteredSearch = remember(searchQuery, produits) {
@@ -68,6 +75,15 @@ fun EcranCaisse(
                 .take(8)
                 .toList()
         } else emptyList()
+    }
+
+    LaunchedEffect(reconnaissanceTexteActive) {
+        if (reconnaissanceTexteActive) {
+            delay(5_000)
+            reconnaissanceTexteActive = false
+            messageReconnaissance =
+                "Aucun texte lisible. Rapprochez le produit et évitez les reflets."
+        }
     }
 
     if (codeInconnu != null) {
@@ -148,6 +164,74 @@ fun EcranCaisse(
         )
     }
 
+    messageReconnaissance?.let { message ->
+        AlertDialog(
+            onDismissRequest = { messageReconnaissance = null },
+            title = { Text("Reconnaissance du produit") },
+            text = { Text(message) },
+            confirmButton = {
+                TextButton(onClick = { messageReconnaissance = null }) { Text("Compris") }
+            }
+        )
+    }
+
+    if (resultatsReconnaissance.isNotEmpty()) {
+        ModalBottomSheet(
+            onDismissRequest = { resultatsReconnaissance = emptyList() }
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp)
+                    .padding(bottom = 24.dp)
+            ) {
+                Text(
+                    "Produits possibles",
+                    style = MaterialTheme.typography.titleLarge,
+                    fontWeight = FontWeight.Bold
+                )
+                Text(
+                    "Touchez le bon produit pour l'ajouter au panier.",
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                Spacer(modifier = Modifier.height(12.dp))
+                resultatsReconnaissance.forEach { match ->
+                    ListItem(
+                        headlineContent = {
+                            Text(
+                                match.produit.nom,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        },
+                        supportingContent = {
+                            Text("Correspondance ${formatConfidence(match.confidence)}")
+                        },
+                        leadingContent = { PhotoProduit(match.produit, 48) },
+                        trailingContent = { Icon(Icons.Default.Add, "Ajouter") },
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(12.dp))
+                            .clickable {
+                                onBarcodeDetected(match.produit.codeBarre)
+                                resultatsReconnaissance = emptyList()
+                            }
+                    )
+                    HorizontalDivider()
+                }
+                if (texteDetecte.isNotBlank()) {
+                    Spacer(modifier = Modifier.height(10.dp))
+                    Text(
+                        "Texte lu : ${texteDetecte.replace('\n', ' ').take(120)}",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+            }
+        }
+    }
+
     ligneSelectionnee?.let { ligne ->
         ModalBottomSheet(onDismissRequest = { ligneSelectionnee = null }) {
             EditeurLignePanier(
@@ -180,6 +264,18 @@ fun EcranCaisse(
                     BarcodeScannerView(
                         triggerFlash = flashActive,
                         showCloseButton = false,
+                        recognizeText = reconnaissanceTexteActive,
+                        onTextDetected = { text ->
+                            reconnaissanceTexteActive = false
+                            texteDetecte = text
+                            val matches = ProductTextMatcher.findMatches(text, produits)
+                            if (matches.isEmpty()) {
+                                messageReconnaissance =
+                                    "Texte détecté, mais aucun produit du catalogue ne correspond suffisamment."
+                            } else {
+                                resultatsReconnaissance = matches
+                            }
+                        },
                         onBarcodeDetected = onBarcodeDetected,
                         onClose = {}
                     )
@@ -209,19 +305,50 @@ fun EcranCaisse(
                     }
                 }
 
-                Surface(
+                Row(
                     modifier = Modifier
                         .align(Alignment.BottomCenter)
-                        .padding(bottom = 8.dp),
-                    shape = RoundedCornerShape(50),
-                    color = Color.Black.copy(alpha = 0.6f)
+                        .fillMaxWidth()
+                        .padding(horizontal = 8.dp, vertical = 7.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Text(
-                        "Placez le code dans le cadre",
-                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 5.dp),
-                        color = Color.White,
-                        fontSize = 12.sp
-                    )
+                    Surface(
+                        shape = RoundedCornerShape(50),
+                        color = Color.Black.copy(alpha = 0.6f)
+                    ) {
+                        Text(
+                            if (reconnaissanceTexteActive) "Cadrez le nom du produit" else "Cadrez le code-barres",
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                            color = Color.White,
+                            fontSize = 11.sp
+                        )
+                    }
+                    FilledTonalButton(
+                        onClick = {
+                            reconnaissanceTexteActive = !reconnaissanceTexteActive
+                            messageReconnaissance = null
+                        },
+                        modifier = Modifier.height(38.dp),
+                        contentPadding = PaddingValues(horizontal = 11.dp)
+                    ) {
+                        if (reconnaissanceTexteActive) {
+                            CircularProgressIndicator(
+                                modifier = Modifier.size(16.dp),
+                                strokeWidth = 2.dp
+                            )
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text("Lecture…", fontSize = 12.sp)
+                        } else {
+                            Icon(
+                                Icons.Default.TextFields,
+                                contentDescription = null,
+                                modifier = Modifier.size(17.dp)
+                            )
+                            Spacer(modifier = Modifier.width(5.dp))
+                            Text("Lire l'étiquette", fontSize = 12.sp)
+                        }
+                    }
                 }
 
                 IconButton(
@@ -632,3 +759,6 @@ private fun PhotoProduit(produit: Produit, taille: Int) {
         }
     }
 }
+
+private fun formatConfidence(confidence: Float): String =
+    "${(confidence * 100).toInt()} %"

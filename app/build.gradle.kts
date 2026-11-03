@@ -54,6 +54,7 @@ dependencies {
 
     // ML Kit
     implementation(libs.mlkit.barcode.scanning)
+    implementation(libs.mlkit.text.recognition)
 
     // Room
     implementation(libs.androidx.room.runtime)
