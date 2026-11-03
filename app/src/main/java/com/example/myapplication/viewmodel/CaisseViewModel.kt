@@ -1,6 +1,7 @@
 package com.example.myapplication.viewmodel
 
 import android.app.Application
+import android.graphics.Bitmap
 import android.media.AudioManager
 import android.media.ToneGenerator
 import android.os.Build
@@ -20,6 +21,8 @@ import com.example.myapplication.repository.CatalogRepository
 import com.example.myapplication.repository.ProduitCatalogue
 import com.example.myapplication.repository.ProduitRepository
 import com.example.myapplication.repository.VenteRepository
+import com.example.myapplication.recognition.ProductRecognitionEngine
+import com.example.myapplication.recognition.ProductRecognitionResult
 
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -32,6 +35,7 @@ class CaisseViewModel(application: Application) : AndroidViewModel(application) 
     private val venteRepository: VenteRepository
     private val settingsDao: SettingsDao
     private val catalogRepository: CatalogRepository
+    private val recognitionEngine: ProductRecognitionEngine
 
     private val toneGenerator =
         ToneGenerator(AudioManager.STREAM_NOTIFICATION, 100)
@@ -72,6 +76,7 @@ class CaisseViewModel(application: Application) : AndroidViewModel(application) 
             application,
             database.catalogProduitDao()
         )
+        recognitionEngine = ProductRecognitionEngine(application, catalogRepository)
 
         allProduits = repository.allProduits.stateIn(
             scope = viewModelScope,
@@ -118,6 +123,9 @@ class CaisseViewModel(application: Application) : AndroidViewModel(application) 
     suspend fun chercherDansCatalogue(code: String): ProduitCatalogue? {
         return catalogRepository.rechercherParCodeBarre(code)
     }
+
+    suspend fun reconnaitreProduit(bitmap: Bitmap): ProductRecognitionResult =
+        recognitionEngine.recognize(bitmap)
 
     fun ajouterProduit(produit: Produit) {
         panier.ajouterProduit(produit)
@@ -228,5 +236,6 @@ class CaisseViewModel(application: Application) : AndroidViewModel(application) 
     override fun onCleared() {
         super.onCleared()
         toneGenerator.release()
+        recognitionEngine.close()
     }
 }

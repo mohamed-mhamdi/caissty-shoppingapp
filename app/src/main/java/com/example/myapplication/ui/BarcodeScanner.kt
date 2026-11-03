@@ -1,6 +1,11 @@
 package com.example.myapplication.ui
 
+import android.graphics.Bitmap
+import android.graphics.Matrix
 import android.view.ViewGroup
+import androidx.camera.core.ImageCapture
+import androidx.camera.core.ImageCaptureException
+import androidx.camera.core.ImageProxy
 import androidx.camera.mlkit.vision.MlKitAnalyzer
 import androidx.camera.view.CameraController.COORDINATE_SYSTEM_VIEW_REFERENCED
 import androidx.camera.view.LifecycleCameraController
@@ -35,6 +40,9 @@ fun BarcodeScannerView(
     showCloseButton: Boolean = true,
     recognizeText: Boolean = false,
     onTextDetected: (String) -> Unit = {},
+    captureRequestId: Int = 0,
+    onProductImageCaptured: (Bitmap) -> Unit = {},
+    onCaptureError: (String) -> Unit = {},
     onBarcodeDetected: (String) -> Unit,
     onClose: () -> Unit
 ) {
@@ -63,6 +71,37 @@ fun BarcodeScannerView(
 
     val cameraController = remember {
         LifecycleCameraController(context)
+    }
+
+    androidx.compose.runtime.LaunchedEffect(captureRequestId) {
+        if (captureRequestId > 0) {
+            cameraController.takePicture(
+                executor,
+                object : ImageCapture.OnImageCapturedCallback() {
+                    override fun onCaptureSuccess(image: ImageProxy) {
+                        try {
+                            val source = image.toBitmap()
+                            val rotation = image.imageInfo.rotationDegrees.toFloat()
+                            val bitmap = if (rotation == 0f) source else {
+                                val matrix = Matrix().apply { postRotate(rotation) }
+                                Bitmap.createBitmap(
+                                    source, 0, 0, source.width, source.height, matrix, true
+                                )
+                            }
+                            onProductImageCaptured(bitmap)
+                        } catch (error: Exception) {
+                            onCaptureError(error.message ?: "Photo impossible")
+                        } finally {
+                            image.close()
+                        }
+                    }
+
+                    override fun onError(exception: ImageCaptureException) {
+                        onCaptureError(exception.message ?: "Photo impossible")
+                    }
+                }
+            )
+        }
     }
 
     androidx.compose.runtime.LaunchedEffect(triggerFlash) {

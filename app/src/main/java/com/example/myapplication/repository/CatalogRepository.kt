@@ -85,6 +85,10 @@ class CatalogRepository(
         return ProduitCatalogue(entite.codeBarre, entite.nom, bitmap)
     }
 
+    suspend fun tousLesProduits(): List<CatalogProduitEntity> = dao.getAll()
+
+    fun chargerPhoto(code: String): Bitmap? = chargerImage(code)
+
     private fun chargerImage(code: String): Bitmap? {
         // Liste des extensions possibles dans le dossier images
         val extensions = listOf("webp", "jpg", "png", "jpeg")

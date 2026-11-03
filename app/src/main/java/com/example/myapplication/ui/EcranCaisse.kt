@@ -1,5 +1,6 @@
 package com.example.myapplication.ui
 
+import android.graphics.Bitmap
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -28,11 +29,12 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.myapplication.db.SettingsEntity
 import com.example.myapplication.model.*
-import com.example.myapplication.recognition.ProductTextMatch
-import com.example.myapplication.recognition.ProductTextMatcher
+import com.example.myapplication.recognition.ProductRecognitionResult
+import com.example.myapplication.recognition.RecognizedProduct
 import com.example.myapplication.ui.theme.Moutarde
 import com.example.myapplication.ui.theme.VertPrincipal
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -44,6 +46,7 @@ fun EcranCaisse(
     flashActive: Boolean = false,
     onBarcodeDetected: (String) -> Unit,
     onCodeManuelValide: (String) -> Unit,
+    onReconnaitreProduit: suspend (Bitmap) -> ProductRecognitionResult,
     onCheckout: () -> Unit,
     cameraAutorisee: Boolean = true,
     onDemanderCamera: () -> Unit = {},
@@ -59,10 +62,14 @@ fun EcranCaisse(
     var menuOuvert by remember { mutableStateOf(false) }
     var scannerVisible by remember { mutableStateOf(true) }
     var ligneSelectionnee by remember { mutableStateOf<LignePanier?>(null) }
-    var reconnaissanceTexteActive by remember { mutableStateOf(false) }
-    var resultatsReconnaissance by remember { mutableStateOf<List<ProductTextMatch>>(emptyList()) }
+    var reconnaissanceActive by remember { mutableStateOf(false) }
+    var captureRequestId by remember { mutableIntStateOf(0) }
+    var resultatsReconnaissance by remember { mutableStateOf<List<RecognizedProduct>>(emptyList()) }
     var texteDetecte by remember { mutableStateOf("") }
+    var dureeReconnaissance by remember { mutableLongStateOf(0L) }
+    var tailleCatalogue by remember { mutableIntStateOf(0) }
     var messageReconnaissance by remember { mutableStateOf<String?>(null) }
+    val scope = rememberCoroutineScope()
 
     val nombreArticles = panier.lignes.sumOf { it.quantite }
     val filteredSearch = remember(searchQuery, produits) {
@@ -77,12 +84,13 @@ fun EcranCaisse(
         } else emptyList()
     }
 
-    LaunchedEffect(reconnaissanceTexteActive) {
-        if (reconnaissanceTexteActive) {
-            delay(5_000)
-            reconnaissanceTexteActive = false
+    LaunchedEffect(reconnaissanceActive) {
+        if (reconnaissanceActive) {
+            delay(12_000)
+            if (!reconnaissanceActive) return@LaunchedEffect
+            reconnaissanceActive = false
             messageReconnaissance =
-                "Aucun texte lisible. Rapprochez le produit et évitez les reflets."
+                "La reconnaissance a pris trop de temps. Rapprochez le produit et réessayez."
         }
     }
 
@@ -199,20 +207,20 @@ fun EcranCaisse(
                     ListItem(
                         headlineContent = {
                             Text(
-                                match.produit.nom,
+                                match.nom,
                                 maxLines = 2,
                                 overflow = TextOverflow.Ellipsis
                             )
                         },
                         supportingContent = {
-                            Text("Correspondance ${formatConfidence(match.confidence)}")
+                            Text("${formatConfidence(match.confidence)} · ${match.method}")
                         },
-                        leadingContent = { PhotoProduit(match.produit, 48) },
+                        leadingContent = { PhotoProduitReconnu(match, 48) },
                         trailingContent = { Icon(Icons.Default.Add, "Ajouter") },
                         modifier = Modifier
                             .clip(RoundedCornerShape(12.dp))
                             .clickable {
-                                onBarcodeDetected(match.produit.codeBarre)
+                                onBarcodeDetected(match.codeBarre)
                                 resultatsReconnaissance = emptyList()
                             }
                     )
@@ -228,6 +236,11 @@ fun EcranCaisse(
                         overflow = TextOverflow.Ellipsis
                     )
                 }
+                Text(
+                    "Analyse hors ligne en ${dureeReconnaissance} ms · $tailleCatalogue produits",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
             }
         }
     }
@@ -264,17 +277,30 @@ fun EcranCaisse(
                     BarcodeScannerView(
                         triggerFlash = flashActive,
                         showCloseButton = false,
-                        recognizeText = reconnaissanceTexteActive,
-                        onTextDetected = { text ->
-                            reconnaissanceTexteActive = false
-                            texteDetecte = text
-                            val matches = ProductTextMatcher.findMatches(text, produits)
-                            if (matches.isEmpty()) {
-                                messageReconnaissance =
-                                    "Texte détecté, mais aucun produit du catalogue ne correspond suffisamment."
-                            } else {
-                                resultatsReconnaissance = matches
+                        captureRequestId = captureRequestId,
+                        onProductImageCaptured = { bitmap ->
+                            scope.launch {
+                                try {
+                                    val result = onReconnaitreProduit(bitmap)
+                                    texteDetecte = result.detectedText
+                                    dureeReconnaissance = result.elapsedMillis
+                                    tailleCatalogue = result.catalogSize
+                                    resultatsReconnaissance = result.candidates
+                                    if (result.candidates.isEmpty()) {
+                                        messageReconnaissance =
+                                            "Produit non reconnu. Cadrez surtout la face avant, avec un bon éclairage."
+                                    }
+                                } catch (error: Exception) {
+                                    messageReconnaissance =
+                                        "Reconnaissance indisponible : ${error.message ?: "erreur inconnue"}"
+                                } finally {
+                                    reconnaissanceActive = false
+                                }
                             }
+                        },
+                        onCaptureError = { error ->
+                            reconnaissanceActive = false
+                            messageReconnaissance = "Photo impossible : $error"
                         },
                         onBarcodeDetected = onBarcodeDetected,
                         onClose = {}
@@ -318,7 +344,7 @@ fun EcranCaisse(
                         color = Color.Black.copy(alpha = 0.6f)
                     ) {
                         Text(
-                            if (reconnaissanceTexteActive) "Cadrez le nom du produit" else "Cadrez le code-barres",
+                            if (reconnaissanceActive) "Analyse de l'image et du texte…" else "Cadrez le code-barres ou le produit",
                             modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
                             color = Color.White,
                             fontSize = 11.sp
@@ -326,27 +352,30 @@ fun EcranCaisse(
                     }
                     FilledTonalButton(
                         onClick = {
-                            reconnaissanceTexteActive = !reconnaissanceTexteActive
+                            if (!reconnaissanceActive) {
+                                reconnaissanceActive = true
+                                captureRequestId++
+                            }
                             messageReconnaissance = null
                         },
                         modifier = Modifier.height(38.dp),
                         contentPadding = PaddingValues(horizontal = 11.dp)
                     ) {
-                        if (reconnaissanceTexteActive) {
+                        if (reconnaissanceActive) {
                             CircularProgressIndicator(
                                 modifier = Modifier.size(16.dp),
                                 strokeWidth = 2.dp
                             )
                             Spacer(modifier = Modifier.width(6.dp))
-                            Text("Lecture…", fontSize = 12.sp)
+                            Text("Analyse…", fontSize = 12.sp)
                         } else {
                             Icon(
-                                Icons.Default.TextFields,
+                                Icons.Default.CenterFocusStrong,
                                 contentDescription = null,
                                 modifier = Modifier.size(17.dp)
                             )
                             Spacer(modifier = Modifier.width(5.dp))
-                            Text("Lire l'étiquette", fontSize = 12.sp)
+                            Text("Reconnaître", fontSize = 12.sp)
                         }
                     }
                 }
@@ -735,6 +764,36 @@ private fun PhotoProduit(produit: Produit, taille: Int) {
     if (produit.photoBitmap != null) {
         Image(
             bitmap = produit.photoBitmap!!.asImageBitmap(),
+            contentDescription = null,
+            modifier = Modifier
+                .size(taille.dp)
+                .clip(RoundedCornerShape(10.dp)),
+            contentScale = ContentScale.Crop
+        )
+    } else {
+        Box(
+            modifier = Modifier
+                .size(taille.dp)
+                .background(
+                    MaterialTheme.colorScheme.surfaceVariant,
+                    RoundedCornerShape(10.dp)
+                ),
+            contentAlignment = Alignment.Center
+        ) {
+            Text(
+                produit.nom.take(1).uppercase(),
+                fontWeight = FontWeight.Bold,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
+    }
+}
+
+@Composable
+private fun PhotoProduitReconnu(produit: RecognizedProduct, taille: Int) {
+    if (produit.photo != null) {
+        Image(
+            bitmap = produit.photo.asImageBitmap(),
             contentDescription = null,
             modifier = Modifier
                 .size(taille.dp)

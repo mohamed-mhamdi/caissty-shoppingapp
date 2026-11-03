@@ -255,6 +255,9 @@ fun AppPrincipale(onLogout: () -> Unit = {}) {
                         flashActive = caisseViewModel.flashActive.value,
                         onBarcodeDetected = { code -> caisseViewModel.scanProduit(code) },
                         onCodeManuelValide = { code -> caisseViewModel.scanProduit(code) },
+                        onReconnaitreProduit = { bitmap ->
+                            caisseViewModel.reconnaitreProduit(bitmap)
+                        },
                         onCheckout = { 
                             caisseViewModel.encaisser(settings?.stockManagement ?: false)
                         },

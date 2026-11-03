@@ -9,6 +9,9 @@ data class ProductTextMatch(
     val confidence: Float
 )
 
+data class NamedProduct(val codeBarre: String, val nom: String)
+data class NamedProductTextMatch(val product: NamedProduct, val confidence: Float)
+
 /**
  * Matches imperfect OCR output against the products already stored on the phone.
  * It deliberately tolerates missing words and small OCR spelling errors.
@@ -25,6 +28,21 @@ object ProductTextMatcher {
         products: List<Produit>,
         limit: Int = 3
     ): List<ProductTextMatch> {
+        return findNameMatches(
+            detectedText,
+            products.map { NamedProduct(it.codeBarre, it.nom) },
+            limit
+        ).mapNotNull { match ->
+            products.firstOrNull { it.codeBarre == match.product.codeBarre }
+                ?.let { ProductTextMatch(it, match.confidence) }
+        }
+    }
+
+    fun findNameMatches(
+        detectedText: String,
+        products: List<NamedProduct>,
+        limit: Int = 8
+    ): List<NamedProductTextMatch> {
         val detectedTokens = tokens(detectedText)
         if (detectedTokens.isEmpty()) return emptyList()
 
@@ -67,9 +85,9 @@ object ProductTextMatcher {
                 }
 
                 score = score.coerceIn(0f, 1f)
-                if (score >= 0.38f) ProductTextMatch(product, score) else null
+                if (score >= 0.38f) NamedProductTextMatch(product, score) else null
             }
-            .sortedByDescending(ProductTextMatch::confidence)
+            .sortedByDescending(NamedProductTextMatch::confidence)
             .take(limit)
             .toList()
     }

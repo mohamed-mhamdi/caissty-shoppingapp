@@ -10,6 +10,9 @@ interface CatalogProduitDao {
     @Query("SELECT * FROM catalog_produits WHERE codeBarre = :code LIMIT 1")
     suspend fun getByCode(code: String): CatalogProduitEntity?
 
+    @Query("SELECT * FROM catalog_produits")
+    suspend fun getAll(): List<CatalogProduitEntity>
+
     @Query("SELECT COUNT(*) FROM catalog_produits")
     suspend fun count(): Int
 
