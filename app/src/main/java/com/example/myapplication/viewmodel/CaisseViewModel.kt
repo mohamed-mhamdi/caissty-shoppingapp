@@ -54,6 +54,10 @@ class CaisseViewModel(application: Application) : AndroidViewModel(application) 
     private val _flashActive = mutableStateOf(false)
     val flashActive: State<Boolean> = _flashActive
 
+    /** Code-barres scanne a la caisse mais absent des produits du commercant. */
+    private val _codeInconnu = mutableStateOf<String?>(null)
+    val codeInconnu: State<String?> = _codeInconnu
+
     private var lastScannedCode: String? = null
     private var lastScanTime: Long = 0
 
@@ -93,12 +97,19 @@ class CaisseViewModel(application: Application) : AndroidViewModel(application) 
         viewModelScope.launch {
             val produit = repository.getProduitByCode(code)
 
+            lastScannedCode = code
+            lastScanTime = currentTime
+
             if (produit != null) {
                 ajouterProduit(produit)
-                lastScannedCode = code
-                lastScanTime = currentTime
+            } else if (_codeInconnu.value == null) {
+                _codeInconnu.value = code
             }
         }
+    }
+
+    fun ignorerCodeInconnu() {
+        _codeInconnu.value = null
     }
 
     /**
@@ -128,10 +139,14 @@ class CaisseViewModel(application: Application) : AndroidViewModel(application) 
     }
 
     fun encaisser(stockEnabled: Boolean) {
-        viewModelScope.launch {
-            val total = panier.total
+        if (panier.estVide) return
+        // Copie figee du panier : evite qu'un scan pendant l'enregistrement modifie la vente
+        val lignes = panier.lignes.toList()
+        val total = panier.total
+        panier.vider()
 
-            val beneficeTotal = panier.lignes.sumOf {
+        viewModelScope.launch {
+            val beneficeTotal = lignes.sumOf {
                 (it.prixUnitaire - (it.produit.prixAchat ?: 0.0)) * it.quantite
             }
 
@@ -141,7 +156,7 @@ class CaisseViewModel(application: Application) : AndroidViewModel(application) 
                 beneficeTotal = beneficeTotal
             )
 
-            val details = panier.lignes.map {
+            val details = lignes.map {
                 VenteDetailEntity(
                     venteId = 0,
                     codeBarre = it.produit.codeBarre,
@@ -156,16 +171,12 @@ class CaisseViewModel(application: Application) : AndroidViewModel(application) 
             venteRepository.insertVente(vente, details)
 
             if (stockEnabled) {
-                panier.lignes.forEach { ligne ->
-                    val p = ligne.produit
-
-                    p.stockActuel -= ligne.quantite
-
-                    repository.insert(p)
+                lignes.forEach { ligne ->
+                    // Relit le produit en base pour ne pas ecraser une modification recente
+                    val actuel = repository.getProduitByCode(ligne.produit.codeBarre) ?: ligne.produit
+                    repository.insert(actuel.copy(stockActuel = actuel.stockActuel - ligne.quantite))
                 }
             }
-
-            panier.vider()
         }
     }
 

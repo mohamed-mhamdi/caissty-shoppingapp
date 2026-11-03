@@ -37,7 +37,12 @@ fun EcranCaisse(
     flashActive: Boolean = false,
     onBarcodeDetected: (String) -> Unit,
     onCodeManuelValide: (String) -> Unit,
-    onCheckout: () -> Unit
+    onCheckout: () -> Unit,
+    cameraAutorisee: Boolean = true,
+    onDemanderCamera: () -> Unit = {},
+    codeInconnu: String? = null,
+    onAjouterCodeInconnu: (String) -> Unit = {},
+    onIgnorerCodeInconnu: () -> Unit = {}
 ) {
     var codeManuel by remember { mutableStateOf("") }
     var afficherSaisieManuelle by remember { mutableStateOf(false) }
@@ -53,17 +58,44 @@ fun EcranCaisse(
             .fillMaxSize()
             .background(MaterialTheme.colorScheme.background)
     ) {
+        if (codeInconnu != null) {
+            AlertDialog(
+                onDismissRequest = onIgnorerCodeInconnu,
+                title = { Text("Produit inconnu") },
+                text = { Text("Le code $codeInconnu n'est pas dans vos produits. Voulez-vous l'ajouter maintenant ?") },
+                confirmButton = {
+                    Button(onClick = { onAjouterCodeInconnu(codeInconnu) }) { Text("Ajouter") }
+                },
+                dismissButton = {
+                    TextButton(onClick = onIgnorerCodeInconnu) { Text("Ignorer") }
+                }
+            )
+        }
+
         // Section Caméra (40% de l'écran)
         Box(
             modifier = Modifier
                 .weight(0.4f)
                 .fillMaxWidth()
         ) {
-            BarcodeScannerView(
-                triggerFlash = flashActive,
-                onBarcodeDetected = onBarcodeDetected,
-                onClose = { /* Caméra permanente */ }
-            )
+            if (cameraAutorisee) {
+                BarcodeScannerView(
+                    triggerFlash = flashActive,
+                    showCloseButton = false,
+                    onBarcodeDetected = onBarcodeDetected,
+                    onClose = { /* Caméra permanente */ }
+                )
+            } else {
+                Column(
+                    modifier = Modifier.fillMaxSize().background(MaterialTheme.colorScheme.surfaceVariant),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.Center
+                ) {
+                    Text("📷 La caméra est nécessaire pour scanner", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Spacer(modifier = Modifier.height(8.dp))
+                    Button(onClick = onDemanderCamera) { Text("Autoriser la caméra") }
+                }
+            }
 
             if (sparkleActive) {
                 Box(

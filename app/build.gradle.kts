@@ -37,13 +37,6 @@ android {
     buildFeatures {
         compose = true
     }
-    sourceSets {
-        getByName("main") {
-            assets {
-                srcDirs("src\\main\\assets", "src\\main\\assets")
-            }
-        }
-    }
 }
 
 dependencies {
@@ -75,7 +68,7 @@ dependencies {
     implementation(libs.androidx.lifecycle.runtime.ktx)
     implementation(libs.androidx.lifecycle.runtime.compose)
     implementation(libs.androidx.lifecycle.viewmodel.compose)
-    implementation(libs.mp.android.chart)
+    // MPAndroidChart retire : jamais utilise, et JitPack fait souvent echouer le build
 
     // Hilt
     implementation(libs.hilt.android)

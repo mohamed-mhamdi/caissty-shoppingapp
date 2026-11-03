@@ -27,6 +27,7 @@ import com.google.mlkit.vision.barcode.common.Barcode
 @Composable
 fun BarcodeScannerView(
     triggerFlash: Boolean = false,
+    showCloseButton: Boolean = true,
     onBarcodeDetected: (String) -> Unit,
     onClose: () -> Unit
 ) {
@@ -36,7 +37,15 @@ fun BarcodeScannerView(
 
     val scannerOptions = remember {
         BarcodeScannerOptions.Builder()
-            .setBarcodeFormats(Barcode.FORMAT_ALL_FORMATS)
+            // Formats des produits en magasin : plus rapide et moins de faux positifs que FORMAT_ALL_FORMATS
+            .setBarcodeFormats(
+                Barcode.FORMAT_EAN_13,
+                Barcode.FORMAT_EAN_8,
+                Barcode.FORMAT_UPC_A,
+                Barcode.FORMAT_UPC_E,
+                Barcode.FORMAT_CODE_128,
+                Barcode.FORMAT_QR_CODE
+            )
             .build()
     }
     val barcodeScanner = remember { BarcodeScanning.getClient(scannerOptions) }
@@ -96,13 +105,15 @@ fun BarcodeScannerView(
             }
         )
 
-        Button(
-            onClick = onClose,
-            modifier = Modifier
-                .align(Alignment.BottomCenter)
-                .padding(bottom = 32.dp)
-        ) {
-            Text("Fermer le scanner")
+        if (showCloseButton) {
+            Button(
+                onClick = onClose,
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .padding(bottom = 32.dp)
+            ) {
+                Text("Fermer le scanner")
+            }
         }
     }
 }
