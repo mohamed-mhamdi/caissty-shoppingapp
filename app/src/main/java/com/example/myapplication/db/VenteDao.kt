@@ -19,6 +19,13 @@ interface VenteDao {
     }
 
     @Transaction
+    @Query("SELECT * FROM ventes WHERE syncAccount = :account AND syncId IS NOT NULL AND synced = 0 ORDER BY id LIMIT 25")
+    suspend fun pendingSales(account: String): List<VenteWithDetails>
+
+    @Query("UPDATE ventes SET synced = 1 WHERE syncAccount = :account AND syncId IN (:ids)")
+    suspend fun acknowledgeSales(account: String, ids: List<String>)
+
+    @Transaction
     @Query("SELECT * FROM ventes ORDER BY timestamp DESC")
     fun getAllVentesWithDetails(): Flow<List<VenteWithDetails>>
 

@@ -1,6 +1,8 @@
 package com.example.myapplication.viewmodel
 
 import android.app.Application
+import com.example.myapplication.data.local.TokenManager
+import java.util.UUID
 import android.graphics.Bitmap
 import android.media.AudioManager
 import android.media.ToneGenerator
@@ -33,6 +35,7 @@ class CaisseViewModel(application: Application) : AndroidViewModel(application) 
 
     private val repository: ProduitRepository
     private val venteRepository: VenteRepository
+    private val session = TokenManager(application)
     private val settingsDao: SettingsDao
     private val catalogRepository: CatalogRepository
     private val recognitionEngine: ProductRecognitionEngine
@@ -151,6 +154,7 @@ class CaisseViewModel(application: Application) : AndroidViewModel(application) 
         // Copie figee du panier : evite qu'un scan pendant l'enregistrement modifie la vente
         val lignes = panier.lignes.toList()
         val total = panier.total
+        val syncAccount = session.getSyncAccount()
         panier.vider()
 
         viewModelScope.launch {
@@ -161,7 +165,9 @@ class CaisseViewModel(application: Application) : AndroidViewModel(application) 
             val vente = VenteEntity(
                 total = total,
                 modePaiement = "VENTE DIRECTE",
-                beneficeTotal = beneficeTotal
+                beneficeTotal = beneficeTotal,
+                syncId = syncAccount?.let { UUID.randomUUID().toString() },
+                syncAccount = syncAccount
             )
 
             val details = lignes.map {

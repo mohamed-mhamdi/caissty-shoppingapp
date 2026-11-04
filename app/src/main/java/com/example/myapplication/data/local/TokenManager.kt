@@ -21,6 +21,23 @@ class TokenManager @Inject constructor(@ApplicationContext context: Context) {
         EncryptedSharedPreferences.PrefValueEncryptionScheme.AES256_GCM
     )
 
+    fun getServer(): String = prefs.getString("server", "http://192.168.1.18:8787")!!
+
+    fun setServer(server: String) {
+        if (getServer() != server) {
+            prefs.edit().remove("jwt_token").remove("user_id").remove("role")
+                .remove("last_sync").putString("server", server).apply()
+        }
+    }
+
+    fun saveIdentity(userId: String, role: String) {
+        prefs.edit().putString("user_id", userId).putString("role", role).apply()
+    }
+
+    fun getRole(): String? = prefs.getString("role", null)
+
+    fun getSyncAccount(): String? = prefs.getString("user_id", null)?.let { getServer() + "|" + it }
+
     fun saveToken(token: String) {
         prefs.edit().putString("jwt_token", token).apply()
     }
@@ -30,7 +47,7 @@ class TokenManager @Inject constructor(@ApplicationContext context: Context) {
     }
 
     fun deleteToken() {
-        prefs.edit().remove("jwt_token").apply()
+        prefs.edit().remove("jwt_token").remove("user_id").remove("role").remove("last_sync").apply()
     }
 
     fun saveLastSyncTime(timestamp: Long) {

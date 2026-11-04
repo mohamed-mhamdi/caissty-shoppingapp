@@ -1,6 +1,8 @@
 package com.example.myapplication.di
 
 import com.example.myapplication.data.remote.ApiService
+import com.example.myapplication.data.local.TokenManager
+import okhttp3.HttpUrl.Companion.toHttpUrl
 import dagger.Module
 import dagger.Provides
 import dagger.hilt.InstallIn
@@ -19,14 +21,23 @@ object NetworkModule {
     @Singleton
     fun provideLoggingInterceptor(): HttpLoggingInterceptor {
         return HttpLoggingInterceptor().apply {
-            level = HttpLoggingInterceptor.Level.BODY
+            level = HttpLoggingInterceptor.Level.NONE
         }
     }
 
     @Provides
     @Singleton
-    fun provideOkHttpClient(loggingInterceptor: HttpLoggingInterceptor): OkHttpClient {
+    fun provideOkHttpClient(loggingInterceptor: HttpLoggingInterceptor, tokens: TokenManager): OkHttpClient {
         return OkHttpClient.Builder()
+            .addInterceptor { chain ->
+                val request = chain.request()
+                if (request.url.host != "caissty.invalid") return@addInterceptor chain.proceed(request)
+                val base = tokens.getServer().toHttpUrl()
+                val url = base.newBuilder().encodedPath(request.url.encodedPath)
+                    .encodedQuery(request.url.encodedQuery).build()
+                chain.proceed(request.newBuilder().url(url).build())
+            }
+            .followRedirects(false)
             .addInterceptor(loggingInterceptor)
             .build()
     }
@@ -35,7 +46,7 @@ object NetworkModule {
     @Singleton
     fun provideRetrofit(okHttpClient: OkHttpClient): Retrofit {
         return Retrofit.Builder()
-            .baseUrl("https://api.caissty.com/v1/") // Placeholder
+            .baseUrl("https://caissty.invalid/api/")
             .client(okHttpClient)
             .addConverterFactory(GsonConverterFactory.create())
             .build()

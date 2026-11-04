@@ -4,6 +4,8 @@ import android.content.Context
 import androidx.room.Database
 import androidx.room.Room
 import androidx.room.RoomDatabase
+import androidx.room.migration.Migration
+import androidx.sqlite.db.SupportSQLiteDatabase
 
 @Database(
     entities = [
@@ -14,7 +16,7 @@ import androidx.room.RoomDatabase
         CatalogProduitEntity::class
 
     ],
-    version = 3,
+    version = 4,
     exportSchema = false
 )
 abstract class AppDatabase : RoomDatabase() {
@@ -24,6 +26,14 @@ abstract class AppDatabase : RoomDatabase() {
     abstract fun catalogProduitDao(): CatalogProduitDao
 
     companion object {
+        private val migration3To4 = object : Migration(3, 4) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE ventes ADD COLUMN syncId TEXT")
+                db.execSQL("ALTER TABLE ventes ADD COLUMN syncAccount TEXT")
+                db.execSQL("ALTER TABLE ventes ADD COLUMN synced INTEGER NOT NULL DEFAULT 0")
+            }
+        }
+
         @Volatile
         private var INSTANCE: AppDatabase? = null
 
