@@ -1,106 +1,85 @@
 package com.example.myapplication.data.repository
 
-import android.content.Context
-import android.provider.Settings
 import com.example.myapplication.data.local.TokenManager
 import com.example.myapplication.data.remote.ApiService
+import com.example.myapplication.data.remote.model.BadgeRequest
 import com.example.myapplication.data.remote.model.LoginRequest
+import com.example.myapplication.data.remote.model.LoginResponse
 import com.example.myapplication.domain.model.SubscriptionStatus
 import com.example.myapplication.domain.repository.AuthRepository
-import dagger.hilt.android.qualifiers.ApplicationContext
+import java.io.IOException
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flow
+import retrofit2.Response
 import javax.inject.Inject
 import javax.inject.Singleton
 
 @Singleton
 class AuthRepositoryImpl @Inject constructor(
     private val api: ApiService,
-    private val tokenManager: TokenManager,
-    @ApplicationContext private val context: Context
+    private val tokenManager: TokenManager
 ) : AuthRepository {
+    override suspend fun login(email: String, pass: String): Result<String> =
+        authenticate("Email ou mot de passe incorrect.") { api.login(LoginRequest(email.trim(), pass)) }
 
-    private val deviceId: String by lazy {
-        Settings.Secure.getString(context.contentResolver, Settings.Secure.ANDROID_ID)
-    }
+    suspend fun loginBadge(code: String): Result<String> =
+        authenticate("Badge invalide ou désactivé.") { api.loginBadge(BadgeRequest(code)) }
 
-    override suspend fun login(email: String, pass: String): Result<String> {
+    private suspend fun authenticate(
+        invalidMessage: String,
+        request: suspend () -> Response<LoginResponse>
+    ): Result<String> {
         return try {
-            val response = api.login(LoginRequest(email, pass, deviceId))
-            if (response.isSuccessful && response.body() != null) {
-                val token = response.body()!!.token
-                tokenManager.saveToken(token)
+            val response = request()
+            val login = response.body()
+            if (response.isSuccessful && login != null) {
+                tokenManager.saveIdentity(login.user.id, login.user.role)
+                tokenManager.saveToken(login.token)
                 tokenManager.saveLastSyncTime(System.currentTimeMillis())
-                Result.success(token)
+                Result.success(login.token)
             } else {
-                Result.failure(Exception("Login failed: ${response.code()}"))
+                Result.failure(IllegalStateException(
+                    if (response.code() in 400..499) invalidMessage else "Serveur indisponible."
+                ))
             }
-        } catch (e: Exception) {
-            Result.failure(e)
+        } catch (_: IOException) {
+            Result.failure(IllegalStateException("Impossible de joindre le serveur Caissty. Vérifiez son adresse et le réseau."))
+        } catch (_: SecurityException) {
+            Result.failure(IllegalStateException("Connexion au serveur non autorisée."))
         }
     }
 
     override suspend fun checkStatus(): Flow<SubscriptionStatus> = flow {
         val token = tokenManager.getToken()
-        if (token == null) {
+        if (token == null || token == "mock_token_123") {
             emit(SubscriptionStatus.Unauthorized)
             return@flow
         }
 
-        try {
-            // 1. Check App Version first
-            val versionResponse = api.checkAppVersion()
-            if (versionResponse.isSuccessful) {
-                val currentVersion = context.packageManager.getPackageInfo(context.packageName, 0).versionName ?: "0.0.0"
-                val minVersion = versionResponse.body()?.minRequiredVersion ?: ""
-                if (isUpdateRequired(currentVersion, minVersion)) {
-                    emit(SubscriptionStatus.UpdateRequired(minVersion))
-                    return@flow
-                }
-            }
-
-            // 2. Check Subscription
-            val response = api.checkSubscription("Bearer $token")
-            if (response.isSuccessful && response.body() != null) {
-                val body = response.body()!!
-                if (body.isActive) {
-                    tokenManager.saveLastSyncTime(System.currentTimeMillis())
-                    emit(SubscriptionStatus.Active)
-                } else {
-                    emit(SubscriptionStatus.Expired)
-                }
-            } else if (response.code() == 401) {
-                emit(SubscriptionStatus.Unauthorized)
-            } else {
-                handleOfflineGrace(this)
-            }
-        } catch (e: Exception) {
-            handleOfflineGrace(this)
+        val response = try {
+            api.checkSubscription("Bearer $token")
+        } catch (_: IOException) {
+            null
         }
-    }
-
-    private suspend fun handleOfflineGrace(collector: kotlinx.coroutines.flow.FlowCollector<SubscriptionStatus>) {
-        val lastSync = tokenManager.getLastSyncTime()
-        val now = System.currentTimeMillis()
-        val diffDays = (now - lastSync) / (1000 * 60 * 60 * 24)
-        
-        if (diffDays < 3) {
-            collector.emit(SubscriptionStatus.OfflineGrace(3 - diffDays.toInt()))
-        } else {
-            collector.emit(SubscriptionStatus.OfflineBlocked)
+        val subscription = response?.body()?.subscription
+        val status = when {
+            subscription != null -> {
+                tokenManager.saveLastSyncTime(System.currentTimeMillis())
+                if (subscription.accessGranted) SubscriptionStatus.Active else SubscriptionStatus.Expired
+            }
+            response?.code() == 401 -> {
+                tokenManager.deleteToken()
+                SubscriptionStatus.Unauthorized
+            }
+            else -> {
+                val days = (System.currentTimeMillis() - tokenManager.getLastSyncTime()) / 86_400_000L
+                if (days < 3) SubscriptionStatus.OfflineGrace(3 - days.toInt()) else SubscriptionStatus.OfflineBlocked
+            }
         }
+        emit(status)
     }
 
-    override fun logout() {
-        tokenManager.deleteToken()
-    }
+    override fun logout() { tokenManager.deleteToken() }
 
-    override fun isUserLoggedIn(): Boolean {
-        return tokenManager.getToken() != null
-    }
-
-    private fun isUpdateRequired(current: String, min: String): Boolean {
-        // Simple version comparison logic (mocked)
-        return false 
-    }
+    override fun isUserLoggedIn(): Boolean = tokenManager.getToken() != null
 }

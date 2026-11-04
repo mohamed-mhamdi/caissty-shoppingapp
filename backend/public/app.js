@@ -5,9 +5,14 @@ let currentSubscription = null;
 let publicInfo = { plans: [], contact: {} };
 
 function showView(id) {
+  const moveFocus = document.activeElement !== document.body;
   views.forEach((viewId) => document.querySelector(`#${viewId}`).classList.toggle('hidden', viewId !== id));
   document.querySelector('#public-header').classList.toggle('hidden', id !== 'landing-view');
   document.querySelector('#public-footer').classList.toggle('hidden', id !== 'landing-view');
+  document.querySelector('.skip-link').href = `#${id}`;
+  const view = document.getElementById(id);
+  view.tabIndex = -1;
+  if (moveFocus && !view.contains(document.activeElement)) view.focus({ preventScroll: true });
   window.scrollTo({ top: 0, behavior: 'instant' });
 }
 
@@ -34,6 +39,7 @@ async function boot() {
     publicInfo = await api('/api/public/site');
     renderPlans('#public-plans');
     renderContact();
+    loadRegionalTrends();
     const health = await api('/api/health');
     if (health.needsSetup) return showView('setup-view');
     if (token) return loadSession();
@@ -50,12 +56,33 @@ document.querySelectorAll('[data-open-account]').forEach((button) => button.addE
 }));
 document.querySelectorAll('[data-public-site]').forEach((button) => button.addEventListener('click', () => showView('landing-view')));
 
+let setupLocation;
+document.querySelector('#setup-gps').addEventListener('click', () => {
+  const status = document.querySelector('#setup-gps-status');
+  if (!navigator.geolocation) {
+    status.textContent = 'La localisation est disponible sur localhost ou HTTPS.';
+    return;
+  }
+  setupLocation = null;
+  status.textContent = 'Recherche de la position…';
+  navigator.geolocation.getCurrentPosition(({ coords }) => {
+    setupLocation = { latitude: coords.latitude, longitude: coords.longitude };
+    status.textContent = 'Position enregistrée pour le magasin.';
+  }, () => {
+    status.textContent = 'Position indisponible. Autorisez la localisation et réessayez.';
+  }, { enableHighAccuracy: true, timeout: 20000 });
+});
+
 document.querySelector('#setup-form').addEventListener('submit', async (event) => {
   event.preventDefault();
   const error = document.querySelector('#setup-error');
   error.textContent = '';
   try {
-    await api('/api/setup', { method: 'POST', body: JSON.stringify(Object.fromEntries(new FormData(event.currentTarget))) });
+    await api('/api/setup', {
+      method: 'POST',
+      body: JSON.stringify({ ...Object.fromEntries(new FormData(event.currentTarget)), ...setupLocation }),
+    });
+    setupLocation = null;
     showView('login-view');
   } catch (exception) { error.textContent = exception.message; }
 });
@@ -77,6 +104,9 @@ document.querySelector('#login-form').addEventListener('submit', async (event) =
 
 document.querySelector('#logout').addEventListener('click', async () => {
   try { await api('/api/auth/logout', { method: 'POST' }); } catch { /* local logout still works */ }
+  clearStaffBadge();
+  document.querySelector('#staff-form').reset();
+  document.querySelector('#staff-list').replaceChildren();
   token = null;
   currentUser = null;
   currentSubscription = null;
@@ -102,6 +132,7 @@ async function loadSession() {
 
 function openPortal() {
   showView('portal-view');
+  document.querySelector('[data-portal-tab=staff]').classList.toggle('hidden', currentUser.role !== 'owner');
   document.querySelector('#portal-user-name').textContent = currentUser.displayName;
   document.querySelector('#portal-user-role').textContent = roleLabel(currentUser.role);
   document.querySelector('#user-initial').textContent = currentUser.displayName.slice(0, 1).toUpperCase();
@@ -117,11 +148,16 @@ function openPortal() {
 
 async function openPortalTab(name) {
   if (!currentSubscription?.accessGranted) return;
-  document.querySelectorAll('[data-portal-tab]').forEach((button) => button.classList.toggle('active', button.dataset.portalTab === name));
+  document.querySelectorAll('[data-portal-tab]').forEach((button) => {
+    const active = button.dataset.portalTab === name;
+    button.classList.toggle('active', active);
+    button.setAttribute('aria-pressed', String(active));
+  });
   document.querySelectorAll('.portal-tab').forEach((tab) => tab.classList.add('hidden'));
   document.querySelector(`#${name}-tab`).classList.remove('hidden');
   if (name === 'overview') await loadDashboard();
   if (name === 'billing') await loadBilling();
+  if (name === 'staff' && currentUser.role === 'owner') await loadStaff();
 }
 
 async function loadDashboard() {
@@ -209,3 +245,177 @@ function paymentStatus(status) { return ({ paid: 'Payé', scheduled: 'À venir',
 function escapeHtml(value) { return String(value).replace(/[&<>'"]/g, (character) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', "'": '&#39;', '"': '&quot;' })[character]); }
 
 boot();
+
+
+let staffBadge;
+
+function staffText(tag, value) {
+  const node = document.createElement(tag);
+  node.textContent = value;
+  return node;
+}
+
+function clearStaffBadge() {
+  staffBadge = null;
+  document.querySelector('#staff-credentials').textContent = '';
+  document.querySelector('#staff-result').classList.add('hidden');
+}
+
+function showStaffBadge(badge, name) {
+  staffBadge = { ...badge, name };
+  document.querySelector('#staff-credentials').textContent = [
+    name,
+    ...(badge.password ? ['Email de connexion : ' + badge.email, 'Mot de passe : ' + badge.password,
+      'Conservez ces identifiants. Le mot de passe est affiché une seule fois.'] : []),
+    'Badge réutilisable jusqu’à son remplacement ou sa désactivation.',
+  ].join('\n');
+  document.querySelector('#staff-result').classList.remove('hidden');
+  document.querySelector('#print-staff').focus();
+}
+
+async function loadStaff() {
+  const list = document.querySelector('#staff-list');
+  try {
+    const [{ employees }, { shops }] = await Promise.all([api('/api/employees'), api('/api/profile')]);
+    if (currentUser?.role !== 'owner') return;
+    const selector = document.querySelector('#staff-form select');
+    const currentShop = selector.value || currentUser.shopId;
+    selector.replaceChildren(...shops.map((shop) => {
+      const option = staffText('option', shop.name);
+      option.value = shop.id;
+      option.selected = shop.id === currentShop;
+      return option;
+    }));
+    const staff = employees.filter((employee) => employee.role === 'cashier' && employee.active);
+    list.replaceChildren(...staff.map((employee) => {
+      const row = document.createElement('div');
+      row.className = 'list-row';
+      const name = staffText('span', employee.displayName);
+      name.append(staffText('small', employee.email + ' · ' + (employee.shopName ?? '')));
+      const button = staffText('button', 'Nouveau badge');
+      button.type = 'button';
+      button.addEventListener('click', async () => {
+        button.disabled = true;
+        try {
+          const badge = await api('/api/employees/' + employee.id + '/badge', { method: 'POST' });
+          if (currentUser?.role === 'owner') showStaffBadge(badge, employee.displayName);
+        } catch (error) {
+          document.querySelector('#staff-error').textContent = error.message;
+        } finally {
+          button.disabled = false;
+        }
+      });
+      const disable = staffText('button', 'Désactiver le badge');
+      disable.type = 'button';
+      disable.className = 'secondary';
+      disable.addEventListener('click', async () => {
+        if (!window.confirm('Désactiver le badge de ' + employee.displayName + ' ?')) return;
+        disable.disabled = true;
+        try {
+          await api('/api/employees/' + employee.id + '/badge', { method: 'DELETE' });
+          clearStaffBadge();
+          document.querySelector('#staff-error').textContent = 'Badge désactivé.';
+        } catch (error) {
+          document.querySelector('#staff-error').textContent = error.message;
+        } finally {
+          disable.disabled = false;
+        }
+      });
+      const actions = document.createElement('div');
+      actions.className = 'staff-badge-actions';
+      actions.append(button, disable);
+      row.append(name, actions);
+      return row;
+    }));
+    if (!staff.length) list.append(staffText('p', 'Aucun compte employé pour le moment.'));
+  } catch (error) {
+    list.textContent = error.message;
+  }
+}
+
+document.querySelector('#staff-form').addEventListener('submit', async (event) => {
+  event.preventDefault();
+  const form = event.currentTarget;
+  const error = document.querySelector('#staff-error');
+  const submit = form.querySelector('button');
+  submit.disabled = true;
+  error.textContent = '';
+  try {
+    const badge = await api('/api/employees', {
+      method: 'POST', body: JSON.stringify(Object.fromEntries(new FormData(form))),
+    });
+    if (currentUser?.role !== 'owner') return;
+    form.reset();
+    showStaffBadge(badge, badge.displayName);
+    await loadStaff();
+  } catch (exception) {
+    error.textContent = exception.message;
+  } finally {
+    submit.disabled = false;
+  }
+});
+
+function drawStaffBarcode(document, bars) {
+  const namespace = 'http://www.w3.org/2000/svg';
+  const svg = document.createElementNS(namespace, 'svg');
+  let x = 12;
+  for (const pattern of bars.split(' ')) {
+    [...pattern].forEach((width, position) => {
+      if (position % 2 === 0) {
+        const bar = document.createElementNS(namespace, 'rect');
+        bar.setAttribute('x', x);
+        bar.setAttribute('width', width);
+        bar.setAttribute('height', '64');
+        svg.append(bar);
+      }
+      x += Number(width);
+    });
+  }
+  svg.setAttribute('viewBox', '0 0 ' + (x + 12) + ' 64');
+  svg.setAttribute('width', '120mm');
+  svg.setAttribute('height', '25mm');
+  svg.setAttribute('role', 'img');
+  svg.setAttribute('aria-label', 'Code-barres de connexion');
+  return svg;
+}
+
+document.querySelector('#print-staff').addEventListener('click', () => {
+  if (!staffBadge) return;
+  const printWindow = window.open('', '_blank', 'width=700,height=460');
+  if (!printWindow) {
+    document.querySelector('#staff-error').textContent = 'Autorisez la fenêtre d’impression pour ce site.';
+    return;
+  }
+  printWindow.opener = null;
+  const doc = printWindow.document;
+  doc.title = 'Badge Caissty';
+  doc.documentElement.lang = 'fr';
+  doc.body.style.cssText = 'font: 16px system-ui; padding: 24px';
+  doc.body.append(doc.createElement('h1'), doc.createElement('p'));
+  doc.body.children[0].textContent = 'Caissty · ' + staffBadge.name;
+  doc.body.children[1].textContent = 'Dans l’application, choisissez « Scanner un badge ».';
+  doc.body.append(drawStaffBarcode(doc, staffBadge.badgeBars));
+  printWindow.print();
+});
+
+async function loadRegionalTrends() {
+  const container = document.querySelector('#regional-trends');
+  try {
+    const { products } = await api('/api/public/trends');
+    const regions = new Map();
+    for (const product of products) {
+      if (!regions.has(product.region)) regions.set(product.region, []);
+      regions.get(product.region).push(product.productName);
+    }
+    for (const [region, names] of regions) {
+      const card = document.createElement('article');
+      const list = document.createElement('ol');
+      list.append(...names.map((name) => staffText('li', name)));
+      card.append(staffText('h3', region), list);
+      container.append(card);
+    }
+    if (!products.length) container.append(staffText('p', 'Il n’y a pas encore assez de ventes pour publier un classement régional.'));
+  } catch {
+    container.textContent = 'Le classement régional est momentanément indisponible.';
+  }
+}

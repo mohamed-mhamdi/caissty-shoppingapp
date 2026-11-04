@@ -10,5 +10,8 @@ data class VenteEntity(
     val total: Double,
     val remise: Double = 0.0,
     val modePaiement: String, // "CASH", "CARD", "MOBILE", "OTHER"
-    val beneficeTotal: Double? = null
+    val beneficeTotal: Double? = null,
+    val syncId: String? = null,
+    val syncAccount: String? = null,
+    @androidx.room.ColumnInfo(defaultValue = "0") val synced: Boolean = false
 )

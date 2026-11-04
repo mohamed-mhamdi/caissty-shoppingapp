@@ -2,7 +2,7 @@ import { createServer } from 'node:http';
 import { readFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 import { dirname, join } from 'node:path';
-import { randomUUID } from 'node:crypto';
+import { randomBytes, randomUUID } from 'node:crypto';
 import { openDatabase } from './database.mjs';
 import {
   createSessionToken,
@@ -51,11 +51,34 @@ export function createCaisstyServer(options = {}) {
       }
 
       if (request.method === 'POST' && url.pathname === '/api/setup') {
-        return handleSetup(db, request, response);
+        return await handleSetup(db, request, response);
+      }
+
+      if (request.method === 'POST' && url.pathname === '/api/auth/badge') {
+        return await handleBadgeLogin(db, request, response);
+      }
+
+      if (request.method === 'GET' && url.pathname === '/api/public/trends') {
+        return handleRegionalTrends(db, response);
+      }
+
+      if (['POST', 'DELETE'].includes(request.method) && /^\/api\/employees\/[a-f0-9-]+\/badge$/.test(url.pathname)) {
+        const actor = requireRole(authenticate(db, request), ['owner']);
+        const id = url.pathname.split('/')[3];
+        const employee = db.prepare(`
+          SELECT u.id FROM users u JOIN memberships m ON m.user_id = u.id
+          WHERE u.id = ? AND m.organization_id = ? AND m.role = 'cashier' AND u.active = 1
+        `).get(id, actor.organization_id);
+        if (!employee) throw httpError(404, 'Compte employé introuvable.');
+        if (request.method === 'DELETE') {
+          db.prepare('DELETE FROM staff_badges WHERE user_id = ?').run(id);
+          return json(response, 200, { ok: true });
+        }
+        return json(response, 201, issueBadge(db, id));
       }
 
       if (request.method === 'POST' && url.pathname === '/api/auth/login') {
-        return handleLogin(db, request, response);
+        return await handleLogin(db, request, response);
       }
 
       if (request.method === 'POST' && url.pathname === '/api/auth/logout') {
@@ -83,6 +106,22 @@ export function createCaisstyServer(options = {}) {
         return json(response, 200, { subscription, payments: normalizeRows(payments) });
       }
 
+      if (request.method === 'GET' && url.pathname === '/api/profile') {
+        return handleProfile(db, authenticate(db, request), response);
+      }
+
+      if (request.method === 'POST' && url.pathname === '/api/shops') {
+        return await saveShop(db, requireRole(authenticate(db, request), ['owner']), request, response);
+      }
+
+      const shopRoute = /^\/api\/shops\/([a-z0-9-]+)\/(location|trends)$/.exec(url.pathname);
+      if (shopRoute && request.method === 'PUT' && shopRoute[2] === 'location') {
+        return await saveShop(db, requireRole(authenticate(db, request), ['owner']), request, response, shopRoute[1]);
+      }
+      if (shopRoute && request.method === 'GET' && shopRoute[2] === 'trends') {
+        return handleNearbyTrends(db, authenticate(db, request), shopRoute[1], response);
+      }
+
       if (request.method === 'GET' && url.pathname === '/api/employees') {
         const actor = requireRole(authenticate(db, request), ['owner', 'manager']);
         const rows = db.prepare(`
@@ -99,12 +138,12 @@ export function createCaisstyServer(options = {}) {
 
       if (request.method === 'POST' && url.pathname === '/api/employees') {
         const actor = requireRole(authenticate(db, request), ['owner']);
-        return handleCreateEmployee(db, actor, request, response);
+        return await handleCreateEmployee(db, actor, request, response);
       }
 
       if (request.method === 'POST' && url.pathname === '/api/sync/sales') {
         const actor = authenticate(db, request);
-        return handleSalesSync(db, actor, request, response);
+        return await handleSalesSync(db, actor, request, response);
       }
 
       if (request.method === 'GET' && url.pathname === '/api/dashboard') {
@@ -114,7 +153,7 @@ export function createCaisstyServer(options = {}) {
       }
 
       if (request.method === 'GET' && !url.pathname.startsWith('/api/')) {
-        return serveStatic(url.pathname, response);
+        return await serveStatic(url.pathname, response);
       }
 
       return json(response, 404, { error: 'Route introuvable.' });
@@ -143,12 +182,14 @@ async function handleSetup(db, request, response) {
   const shopId = randomUUID();
   const userId = randomUUID();
   const passwordHash = hashPassword(body.password);
+  const location = body.latitude != null || body.longitude != null ? coordinates(body) : null;
 
   transaction(db, () => {
     db.prepare('INSERT INTO organizations VALUES (?, ?, ?)')
       .run(organizationId, body.businessName.trim(), now);
     db.prepare('INSERT INTO shops VALUES (?, ?, ?, ?, ?)')
       .run(shopId, organizationId, body.shopName.trim(), body.region.trim(), now);
+    if (location) saveShopLocation(db, shopId, location);
     db.prepare('INSERT INTO users VALUES (?, ?, ?, ?, 1, ?)')
       .run(userId, body.ownerEmail.trim().toLowerCase(), body.ownerName.trim(), passwordHash, now);
     db.prepare('INSERT INTO memberships VALUES (?, ?, ?, ?)')
@@ -176,6 +217,10 @@ async function handleLogin(db, request, response) {
     throw httpError(401, 'Email ou mot de passe incorrect.');
   }
 
+  return json(response, 200, issueSession(db, row));
+}
+
+function issueSession(db, row) {
   const token = createSessionToken();
   const now = new Date();
   const expires = new Date(now.getTime() + 30 * DAY_MS);
@@ -183,18 +228,20 @@ async function handleLogin(db, request, response) {
   db.prepare('INSERT INTO sessions VALUES (?, ?, ?, ?)')
     .run(hashToken(token), row.id, now.toISOString(), expires.toISOString());
 
-  return json(response, 200, {
-    token,
-    expiresAt: expires.toISOString(),
-    user: publicActor(row),
-  });
+  return { token, expiresAt: expires.toISOString(), user: publicActor(row) };
 }
 
 async function handleCreateEmployee(db, actor, request, response) {
   const body = await readJson(request);
-  requireEmail(body.email);
-  requireText(body.displayName, 'Nom');
-  const role = body.role === 'manager' ? 'manager' : 'cashier';
+  const generated = 'firstName' in body || 'lastName' in body;
+  const firstName = generated ? requireText(body.firstName, 'Prénom') : '';
+  const lastName = generated ? requireText(body.lastName, 'Nom') : '';
+  if (firstName.length > 80 || lastName.length > 80) throw httpError(400, 'Nom trop long.');
+  const displayName = generated ? firstName + ' ' + lastName : requireText(body.displayName, 'Nom');
+  const email = generated ? 'staff-' + randomBytes(8).toString('hex') + '@caissty.invalid' : body.email;
+  requireEmail(email);
+  const password = generated ? randomBytes(15).toString('base64url') : body.password;
+  const role = !generated && body.role === 'manager' ? 'manager' : 'cashier';
   const shopId = body.shopId ?? actor.shop_id;
   const shop = db.prepare('SELECT id FROM shops WHERE id = ? AND organization_id = ?')
     .get(shopId, actor.organization_id);
@@ -202,18 +249,157 @@ async function handleCreateEmployee(db, actor, request, response) {
 
   const userId = randomUUID();
   const now = new Date().toISOString();
+  let badge;
   try {
     transaction(db, () => {
       db.prepare('INSERT INTO users VALUES (?, ?, ?, ?, 1, ?)')
-        .run(userId, body.email.trim().toLowerCase(), body.displayName.trim(), hashPassword(body.password), now);
+        .run(userId, email.trim().toLowerCase(), displayName, hashPassword(password), now);
       db.prepare('INSERT INTO memberships VALUES (?, ?, ?, ?)')
         .run(userId, actor.organization_id, shopId, role);
+      if (generated) badge = issueBadge(db, userId);
     });
   } catch (error) {
     if (String(error.message).includes('UNIQUE')) throw httpError(409, 'Cet email existe déjà.');
     throw error;
   }
-  return json(response, 201, { id: userId, role });
+  return json(response, 201, { id: userId, role, ...(generated && { displayName, email, password, ...badge }) });
+}
+
+
+// Code 128 B symbol widths, including the stop symbol.
+const badgePatterns = '212222 222122 222221 121223 121322 131222 122213 122312 132212 221213 221312 231212 112232 122132 122231 113222 123122 123221 223211 221132 221231 213212 223112 312131 311222 321122 321221 312212 322112 322211 212123 212321 232121 111323 131123 131321 112313 132113 132311 211313 231113 231311 112133 112331 132131 113123 113321 133121 313121 211331 231131 213113 213311 213131 311123 311321 331121 312113 312311 332111 314111 221411 431111 111224 111422 121124 121421 141122 141221 112214 112412 122114 122411 142112 142211 241211 221114 413111 241112 134111 111242 121142 121241 114212 124112 124211 411212 421112 421211 212141 214121 412121 111143 111341 131141 114113 114311 411113 411311 113141 114131 311141 411131 211412 211214 211232 2331112'.split(' ');
+
+function issueBadge(db, userId) {
+  const badgeCode = 'CS-' + randomBytes(16).toString('base64url');
+  db.prepare(`
+    INSERT INTO staff_badges (user_id, code_hash, expires_at) VALUES (?, ?, '')
+    ON CONFLICT(user_id) DO UPDATE SET code_hash = excluded.code_hash, expires_at = excluded.expires_at
+  `).run(userId, hashToken(badgeCode));
+  const symbols = [104, ...Array.from(badgeCode, (character) => character.charCodeAt(0) - 32)];
+  const checksum = symbols.reduce((total, symbol, position) => total + symbol * (position || 1), 0);
+  symbols.push(checksum % 103, 106);
+  return { badgeCode, badgeBars: symbols.map((symbol) => badgePatterns[symbol]).join(' ') };
+}
+
+async function handleBadgeLogin(db, request, response) {
+  const { code } = await readJson(request);
+  if (typeof code !== 'string' || !/^CS-[A-Za-z0-9_-]{22}$/.test(code)) {
+    throw httpError(401, 'Badge invalide ou désactivé.');
+  }
+  const session = transaction(db, () => {
+    const hash = hashToken(code);
+    const row = db.prepare(`
+      SELECT u.id, u.email, u.display_name, m.organization_id, m.shop_id,
+             m.role, o.name AS organization_name, s.name AS shop_name
+      FROM staff_badges b JOIN users u ON u.id = b.user_id
+      JOIN memberships m ON m.user_id = u.id
+      JOIN organizations o ON o.id = m.organization_id
+      JOIN shops s ON s.id = m.shop_id
+      WHERE b.code_hash = ? AND u.active = 1 AND m.role = 'cashier'
+    `).get(hash);
+    if (!row) throw httpError(401, 'Badge invalide ou désactivé.');
+    return issueSession(db, row);
+  });
+  return json(response, 200, session);
+}
+
+
+function coordinates(body) {
+  const { latitude, longitude } = body;
+  if (!Number.isFinite(latitude) || Math.abs(latitude) > 90 ||
+      !Number.isFinite(longitude) || Math.abs(longitude) > 180) {
+    throw httpError(400, 'Position GPS invalide.');
+  }
+  return { latitude, longitude };
+}
+
+function saveShopLocation(db, shopId, location) {
+  db.prepare(`
+    INSERT INTO shop_locations VALUES (?, ?, ?)
+    ON CONFLICT(shop_id) DO UPDATE SET latitude = excluded.latitude, longitude = excluded.longitude
+  `).run(shopId, location.latitude, location.longitude);
+}
+
+function shopsForActor(db, actor) {
+  return normalizeRows(db.prepare(`
+    SELECT s.id, s.name, s.region, CASE WHEN g.shop_id IS NULL THEN 0 ELSE 1 END AS located
+    FROM shops s LEFT JOIN shop_locations g ON g.shop_id = s.id
+    WHERE s.organization_id = ? AND (? = 'owner' OR s.id = ?) ORDER BY s.name
+  `).all(actor.organization_id, actor.role, actor.shop_id));
+}
+
+function handleProfile(db, actor, response) {
+  const shops = shopsForActor(db, actor);
+  const team = db.prepare(`
+    SELECT u.display_name AS displayName, m.role, m.shop_id AS shopId
+    FROM memberships m JOIN users u ON u.id = m.user_id
+    WHERE m.organization_id = ? AND u.active = 1 AND u.id <> ?
+      AND (m.role = 'owner' OR ? = 'owner' OR m.shop_id = ?)
+    ORDER BY m.role, u.display_name
+  `).all(actor.organization_id, actor.id, actor.role, actor.shop_id);
+  return json(response, 200, { user: publicActor(actor), shops, team: normalizeRows(team) });
+}
+
+async function saveShop(db, actor, request, response, existingId) {
+  const body = await readJson(request);
+  const location = coordinates(body);
+  const id = existingId ?? randomUUID();
+  if (existingId) {
+    if (!shopsForActor(db, actor).some((shop) => shop.id === id)) throw httpError(404, 'Magasin introuvable.');
+    saveShopLocation(db, id, location);
+  } else {
+    const name = requireText(body.name, 'Nom du magasin');
+    const region = requireText(body.region, 'Région');
+    transaction(db, () => {
+      db.prepare('INSERT INTO shops VALUES (?, ?, ?, ?, ?)').run(id, actor.organization_id, name, region, new Date().toISOString());
+      saveShopLocation(db, id, location);
+    });
+  }
+  return json(response, existingId ? 200 : 201, { id });
+}
+
+function handleNearbyTrends(db, actor, id, response) {
+  if (!shopsForActor(db, actor).some((shop) => shop.id === id)) throw httpError(404, 'Magasin introuvable.');
+  const origin = db.prepare('SELECT latitude, longitude FROM shop_locations WHERE shop_id = ?').get(id);
+  const radiusKm = 10;
+  if (!origin) return json(response, 200, { radiusKm, located: false, products: [] });
+  const radians = (degrees) => degrees * Math.PI / 180;
+  const nearby = db.prepare('SELECT * FROM shop_locations').all().filter((shop) => {
+    const a = Math.sin(radians(shop.latitude - origin.latitude) / 2) ** 2
+      + Math.cos(radians(origin.latitude)) * Math.cos(radians(shop.latitude))
+      * Math.sin(radians(shop.longitude - origin.longitude) / 2) ** 2;
+    return 12742 * Math.asin(Math.min(1, Math.sqrt(a))) <= radiusKm;
+  }).map((shop) => shop.shop_id);
+  const products = db.prepare(`
+    SELECT min(l.product_name) AS productName,
+           row_number() OVER (ORDER BY sum(l.quantity) DESC, l.barcode) AS rank
+    FROM sale_lines l JOIN sales s ON s.id = l.sale_id
+    WHERE s.shop_id IN (SELECT value FROM json_each(?))
+      AND s.sold_at >= date('now', '-6 days', 'weekday 1', '-7 days')
+      AND s.sold_at < date('now', '-6 days', 'weekday 1')
+    GROUP BY l.barcode HAVING count(DISTINCT s.organization_id) >= 3
+    ORDER BY rank LIMIT 5
+  `).all(JSON.stringify(nearby));
+  return json(response, 200, { radiusKm, located: true, products: normalizeRows(products) });
+}
+
+function handleRegionalTrends(db, response) {
+  const rows = db.prepare(`
+    WITH product_totals AS (
+      SELECT lower(trim(sh.region)) AS area, min(trim(sh.region)) AS region, l.barcode,
+             min(l.product_name) AS productName, sum(l.quantity) AS units
+      FROM sale_lines l JOIN sales s ON s.id = l.sale_id JOIN shops sh ON sh.id = s.shop_id
+      WHERE s.sold_at >= date('now', '-6 days', 'weekday 1', '-7 days')
+        AND s.sold_at < date('now', '-6 days', 'weekday 1')
+      GROUP BY area, l.barcode
+      HAVING count(DISTINCT s.organization_id) >= 3
+    ), ranked AS (
+      SELECT region, productName, row_number() OVER (PARTITION BY area ORDER BY units DESC, barcode) AS rank
+      FROM product_totals
+    )
+    SELECT region, productName, rank FROM ranked WHERE rank <= 5 ORDER BY region, rank
+  `).all();
+  return json(response, 200, { products: normalizeRows(rows) });
 }
 
 async function handleSalesSync(db, actor, request, response) {
@@ -404,10 +590,16 @@ async function serveStatic(pathname, response) {
   const files = {
     '/': ['index.html', 'text/html; charset=utf-8'],
     '/index.html': ['index.html', 'text/html; charset=utf-8'],
+    '/remboursements.html': ['remboursements.html', 'text/html; charset=utf-8'],
+    '/confidentialite.html': ['confidentialite.html', 'text/html; charset=utf-8'],
+    '/conditions.html': ['conditions.html', 'text/html; charset=utf-8'],
+    '/cookies.html': ['cookies.html', 'text/html; charset=utf-8'],
+    '/hero-film.js': ['hero-film.js', 'text/javascript; charset=utf-8'],
     '/app.js': ['app.js', 'text/javascript; charset=utf-8'],
     '/styles.css': ['styles.css', 'text/css; charset=utf-8'],
   };
-  const entry = files[pathname];
+  const filmAsset = /^\/hero-film\/(?:[0-3][0-9]|poster)\.webp$/.test(pathname);
+  const entry = filmAsset ? [pathname.slice(1), 'image/webp'] : files[pathname];
   if (!entry) return json(response, 404, { error: 'Fichier introuvable.' });
   const content = await readFile(join(publicDirectory, entry[0]));
   response.writeHead(200, { 'Content-Type': entry[1], 'Cache-Control': 'no-store' });
@@ -509,7 +701,7 @@ function normalizeRow(row) {
 function addCorsHeaders(response, origin) {
   response.setHeader('Access-Control-Allow-Origin', origin);
   response.setHeader('Access-Control-Allow-Headers', 'Authorization, Content-Type');
-  response.setHeader('Access-Control-Allow-Methods', 'GET, POST, OPTIONS');
+  response.setHeader('Access-Control-Allow-Methods', 'GET, POST, PUT, DELETE, OPTIONS');
 }
 
 function json(response, status, payload) {

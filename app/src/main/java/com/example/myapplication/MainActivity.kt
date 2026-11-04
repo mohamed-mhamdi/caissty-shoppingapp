@@ -70,7 +70,16 @@ fun MainContainer() {
             )
         }
         SubscriptionStatus.Active, is SubscriptionStatus.OfflineGrace -> {
-            AppPrincipale(onLogout = { authViewModel.logout() })
+            LaunchedEffect(authViewModel) { authViewModel.syncWhileOpen() }
+            var showProfile by remember { mutableStateOf(false) }
+            var showStaff by remember { mutableStateOf(false) }
+            AppPrincipale(
+                onLogout = { authViewModel.logout() },
+                onProfile = { showProfile = true },
+                onAddStaff = if (authViewModel.isOwner) ({ showStaff = true }) else null
+            )
+            if (showProfile) ProfileDialog(authViewModel, onDismiss = { showProfile = false })
+            if (showStaff) StaffAccountDialog(authViewModel, onDismiss = { showStaff = false })
         }
         else -> {
             SubscriptionBlockingScreen(
@@ -84,7 +93,7 @@ fun MainContainer() {
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun AppPrincipale(onLogout: () -> Unit = {}) {
+fun AppPrincipale(onLogout: () -> Unit = {}, onAddStaff: (() -> Unit)? = null, onProfile: () -> Unit = {}) {
     val caisseViewModel: CaisseViewModel = viewModel()
     val settingsViewModel: SettingsViewModel = viewModel()
     val salesViewModel: SalesViewModel = viewModel()
@@ -201,6 +210,26 @@ fun AppPrincipale(onLogout: () -> Unit = {}) {
                         scope.launch { drawerState.close() } 
                     },
                     icon = { Icon(Icons.Default.Info, null) }
+                )
+                if (onAddStaff != null) {
+                    NavigationDrawerItem(
+                        label = { Text("Ajouter un membre de l’équipe") },
+                        selected = false,
+                        onClick = {
+                            scope.launch { drawerState.close() }
+                            onAddStaff()
+                        },
+                        icon = { Icon(Icons.Default.PersonAdd, null) }
+                    )
+                }
+                NavigationDrawerItem(
+                    label = { Text("Profil") },
+                    selected = false,
+                    onClick = {
+                        scope.launch { drawerState.close() }
+                        onProfile()
+                    },
+                    icon = { Icon(Icons.Default.Person, null) }
                 )
                 NavigationDrawerItem(
                     label = { Text("Se déconnecter") },
