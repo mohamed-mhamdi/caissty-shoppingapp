@@ -13,10 +13,11 @@ android {
 
     defaultConfig {
         applicationId = "com.example.myapplication"
-        minSdk = 24
+        minSdk = 29 // Securite (MobSF) : Android 10+ recoit encore des correctifs, 7.0 non
         targetSdk = 36
         versionCode = 1
         versionName = "1.0"
+        buildConfigField("boolean", "CLASSROOM_DEMO", "false")
 
         // APK de test pour telephones Android : evite d'embarquer les grosses
         // bibliotheques IA x86 reservees aux emulateurs.
@@ -28,7 +29,28 @@ android {
     }
 
     buildTypes {
+        create("demo") {
+            initWith(getByName("debug"))
+            applicationIdSuffix = ".demo"
+            versionNameSuffix = "-demo"
+            // Securite (MobSF) : pas de debogage, meme pour la demo
+            isDebuggable = false
+            isJniDebuggable = false
+            matchingFallbacks += listOf("debug")
+            buildConfigField("boolean", "CLASSROOM_DEMO", "true")
+            resValue("string", "app_name", "Caissty Démo")
+        }
         release {
+            // Securite (MobSF) : signature release (keystore hors Git, mots de passe en variables d'environnement)
+            System.getenv("CAISSTY_KEYSTORE")?.let { ks ->
+                signingConfig = signingConfigs.create("caisstyRelease") {
+                    storeFile = file(ks)
+                    storePassword = System.getenv("CAISSTY_KS_PASS")
+                    keyAlias = System.getenv("CAISSTY_KEY_ALIAS") ?: "caissty"
+                    keyPassword = System.getenv("CAISSTY_KEY_PASS")
+                }
+            }
+            isDebuggable = false
             optimization {
                 enable = false
             }
@@ -40,6 +62,8 @@ android {
     }
     buildFeatures {
         compose = true
+        buildConfig = true
+        resValues = true
     }
 }
 
