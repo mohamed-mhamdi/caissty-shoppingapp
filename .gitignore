@@ -22,3 +22,7 @@ local.properties
 *.jks
 backend/data/
 backend/.env
+
+.kotlin/
+*.bak-*
+app/build_ancien_a_supprimer/

@@ -31,6 +31,12 @@ interface VenteDao {
 
     @Query("SELECT * FROM ventes WHERE timestamp >= :start AND timestamp <= :end")
     fun getVentesBetween(start: Long, end: Long): Flow<List<VenteEntity>>
+
+    @Query("SELECT COALESCE(SUM(ROUND(total * 1000)), 0) FROM ventes WHERE modePaiement IN ('CASH', 'VENTE DIRECTE') AND timestamp >= :start AND timestamp < :end")
+    suspend fun cashSales(start: Long, end: Long): Long
+
+    @Query("SELECT COALESCE(SUM(ROUND(total * 1000)), 0) FROM ventes WHERE modePaiement IN ('CASH', 'VENTE DIRECTE') AND timestamp >= :start AND timestamp < :end")
+    fun observeCashSales(start: Long, end: Long): Flow<Long>
 }
 
 data class VenteWithDetails(

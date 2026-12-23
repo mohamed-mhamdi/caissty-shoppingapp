@@ -26,7 +26,8 @@ import com.example.myapplication.ui.theme.VertPrincipal
 @Composable
 fun LoginScreen(
     viewModel: AuthViewModel,
-    onLoginSuccess: () -> Unit
+    onLoginSuccess: () -> Unit,
+    onDemo: () -> Unit = {}
 ) {
     var email by remember { mutableStateOf("") }
     var password by remember { mutableStateOf("") }
@@ -136,6 +137,9 @@ fun LoginScreen(
                 modifier = Modifier.fillMaxWidth().height(56.dp)
             ) {
                 Text("Scanner un badge")
+            }
+            TextButton(onClick = onDemo, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) {
+                Text("Essayer sans compte (mode démo)")
             }
         }
 

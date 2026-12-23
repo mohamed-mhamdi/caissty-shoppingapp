@@ -72,10 +72,14 @@ fun StatsScreen(viewModel: SalesViewModel) {
                             val cal = Calendar.getInstance()
                             cal.add(Calendar.DAY_OF_YEAR, -dayOffset)
                             cal.set(Calendar.HOUR_OF_DAY, 0)
+                            cal.set(Calendar.MINUTE, 0)
+                            cal.set(Calendar.SECOND, 0)
+                            cal.set(Calendar.MILLISECOND, 0)
                             val start = cal.timeInMillis
-                            val end = start + 86400000
+                            cal.add(Calendar.DAY_OF_YEAR, 1)
+                            val end = cal.timeInMillis
                             
-                            val dayTotal = ventes.filter { it.vente.timestamp in start..end }.sumOf { it.vente.total }
+                            val dayTotal = ventes.filter { it.vente.timestamp in start until end }.sumOf { it.vente.total }
                             val maxTotal = (ventes.groupBy { 
                                 val c = Calendar.getInstance(); c.timeInMillis = it.vente.timestamp
                                 c.get(Calendar.DAY_OF_YEAR) 

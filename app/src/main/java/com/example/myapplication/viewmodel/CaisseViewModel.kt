@@ -13,6 +13,8 @@ import android.os.VibratorManager
 
 import androidx.compose.runtime.State
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 
@@ -22,7 +24,10 @@ import com.example.myapplication.model.Produit
 import com.example.myapplication.repository.CatalogRepository
 import com.example.myapplication.repository.ProduitCatalogue
 import com.example.myapplication.repository.ProduitRepository
-import com.example.myapplication.repository.VenteRepository
+import com.example.myapplication.repository.CommerceRepository
+import com.example.myapplication.repository.CommerceError
+import com.example.myapplication.repository.Money
+import kotlinx.coroutines.CancellationException
 import com.example.myapplication.recognition.ProductRecognitionEngine
 import com.example.myapplication.recognition.ProductRecognitionResult
 
@@ -34,7 +39,9 @@ import kotlinx.coroutines.launch
 class CaisseViewModel(application: Application) : AndroidViewModel(application) {
 
     private val repository: ProduitRepository
-    private val venteRepository: VenteRepository
+    val commerce: CommerceRepository
+    var checkoutBusy by androidx.compose.runtime.mutableStateOf(false)
+        private set
     private val session = TokenManager(application)
     private val settingsDao: SettingsDao
     private val catalogRepository: CatalogRepository
@@ -72,7 +79,7 @@ class CaisseViewModel(application: Application) : AndroidViewModel(application) 
         val database = AppDatabase.getDatabase(application)
 
         repository = ProduitRepository(database.produitDao())
-        venteRepository = VenteRepository(database.venteDao())
+        commerce = CommerceRepository(database)
         settingsDao = database.settingsDao()
 
         catalogRepository = CatalogRepository(
@@ -131,6 +138,7 @@ class CaisseViewModel(application: Application) : AndroidViewModel(application) 
         recognitionEngine.recognize(bitmap)
 
     fun ajouterProduit(produit: Produit) {
+        if (checkoutBusy) return
         panier.ajouterProduit(produit)
         triggerSparkle()
         playBeep()
@@ -149,47 +157,50 @@ class CaisseViewModel(application: Application) : AndroidViewModel(application) 
         }
     }
 
-    fun encaisser(stockEnabled: Boolean) {
-        if (panier.estVide) return
+    fun encaisser(stockEnabled: Boolean, clientId: Long?, received: Long?, completed: (Long?, String?) -> Unit) {
+        if (panier.estVide || checkoutBusy) return
         // Copie figee du panier : evite qu'un scan pendant l'enregistrement modifie la vente
-        val lignes = panier.lignes.toList()
-        val total = panier.total
+        val lignes = panier.lignes.map {
+            VenteDetailEntity(
+                venteId = 0,
+                codeBarre = it.produit.codeBarre,
+                nomProduit = it.produit.nom,
+                quantite = it.quantite,
+                prixVenteUnitaire = it.prixUnitaire,
+                prixAchatUnitaire = it.produit.prixAchat,
+                sousTotal = Money.fromDinars(it.prixUnitaire) * it.quantite / 1000.0
+            )
+        }
+        val total = lignes.sumOf { Money.fromDinars(it.sousTotal) }
+        if (clientId == null && (received == null || received < total)) {
+            completed(null, "Le montant reçu doit couvrir le total.")
+            return
+        }
         val syncAccount = session.getSyncAccount()
-        panier.vider()
+        checkoutBusy = true
 
         viewModelScope.launch {
-            val beneficeTotal = lignes.sumOf {
-                (it.prixUnitaire - (it.produit.prixAchat ?: 0.0)) * it.quantite
-            }
+            val beneficeTotal = lignes.takeIf { list -> list.all { it.prixAchatUnitaire != null } }
+                ?.sumOf { it.sousTotal - requireNotNull(it.prixAchatUnitaire) * it.quantite }
 
             val vente = VenteEntity(
-                total = total,
-                modePaiement = "VENTE DIRECTE",
+                total = total / 1000.0,
+                modePaiement = if (clientId == null) "CASH" else "CREDIT",
                 beneficeTotal = beneficeTotal,
                 syncId = syncAccount?.let { UUID.randomUUID().toString() },
                 syncAccount = syncAccount
             )
 
-            val details = lignes.map {
-                VenteDetailEntity(
-                    venteId = 0,
-                    codeBarre = it.produit.codeBarre,
-                    nomProduit = it.produit.nom,
-                    quantite = it.quantite,
-                    prixVenteUnitaire = it.prixUnitaire,
-                    prixAchatUnitaire = it.produit.prixAchat,
-                    sousTotal = it.sousTotal
-                )
-            }
-
-            venteRepository.insertVente(vente, details)
-
-            if (stockEnabled) {
-                lignes.forEach { ligne ->
-                    // Relit le produit en base pour ne pas ecraser une modification recente
-                    val actuel = repository.getProduitByCode(ligne.produit.codeBarre) ?: ligne.produit
-                    repository.insert(actuel.copy(stockActuel = actuel.stockActuel - ligne.quantite))
-                }
+            try {
+                val id = commerce.saveSale(vente, lignes, stockEnabled, clientId)
+                panier.vider()
+                completed(id, null)
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (error: Exception) {
+                completed(null, (error as? CommerceError)?.message ?: "Vente non enregistrée. Le panier est conservé.")
+            } finally {
+                checkoutBusy = false
             }
         }
     }

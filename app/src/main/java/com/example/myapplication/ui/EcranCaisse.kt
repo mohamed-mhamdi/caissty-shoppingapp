@@ -48,6 +48,9 @@ fun EcranCaisse(
     onCodeManuelValide: (String) -> Unit,
     onReconnaitreProduit: suspend (Bitmap) -> ProductRecognitionResult,
     onCheckout: () -> Unit,
+    onQuickAdd: (Produit) -> Unit,
+    demo: Boolean = false,
+    scannerPaused: Boolean = false,
     cameraAutorisee: Boolean = true,
     onDemanderCamera: () -> Unit = {},
     codeInconnu: String? = null,
@@ -60,7 +63,7 @@ fun EcranCaisse(
     var searchQuery by remember { mutableStateOf("") }
     var isSearching by remember { mutableStateOf(false) }
     var menuOuvert by remember { mutableStateOf(false) }
-    var scannerVisible by remember { mutableStateOf(true) }
+    var scannerVisible by remember { mutableStateOf(false) }
     var ligneSelectionnee by remember { mutableStateOf<LignePanier?>(null) }
     var reconnaissanceActive by remember { mutableStateOf(false) }
     var captureRequestId by remember { mutableIntStateOf(0) }
@@ -267,7 +270,25 @@ fun EcranCaisse(
             .fillMaxSize()
             .background(MaterialTheme.colorScheme.background)
     ) {
-        if (scannerVisible) {
+        if (demo && !scannerVisible && !isSearching) {
+            Column(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp)) {
+                Text("Boutique de démonstration", style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text("Ajouter au panier", style = MaterialTheme.typography.titleMedium)
+                produits.filter { it.codeBarre in setOf("6190000000012", "6190000000029", "6190000000036", "6190000000043") }
+                    .chunked(2).forEach { row ->
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            row.forEach { product ->
+                                FilledTonalButton({ onQuickAdd(product) }, Modifier.weight(1f).heightIn(min = 52.dp)) {
+                                    Text(product.nom, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                }
+                            }
+                            if (row.size == 1) Spacer(Modifier.weight(1f))
+                        }
+                    }
+            }
+        }
+        if (scannerVisible && !scannerPaused) {
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -350,7 +371,7 @@ fun EcranCaisse(
                             fontSize = 11.sp
                         )
                     }
-                    FilledTonalButton(
+                    if (cameraAutorisee) FilledTonalButton(
                         onClick = {
                             if (!reconnaissanceActive) {
                                 reconnaissanceActive = true
@@ -358,7 +379,7 @@ fun EcranCaisse(
                             }
                             messageReconnaissance = null
                         },
-                        modifier = Modifier.height(38.dp),
+                        modifier = Modifier.heightIn(min = 48.dp),
                         contentPadding = PaddingValues(horizontal = 11.dp)
                     ) {
                         if (reconnaissanceActive) {
@@ -416,6 +437,7 @@ fun EcranCaisse(
             Surface(
                 modifier = Modifier
                     .fillMaxWidth()
+                    .heightIn(min = 48.dp)
                     .clickable { scannerVisible = true },
                 color = MaterialTheme.colorScheme.surfaceVariant
             ) {
@@ -532,7 +554,7 @@ fun EcranCaisse(
                                             )
                                         },
                                         modifier = Modifier.clickable {
-                                            onBarcodeDetected(produit.codeBarre)
+                                            onQuickAdd(produit)
                                             isSearching = false
                                             searchQuery = ""
                                         }

@@ -2,10 +2,12 @@ package com.example.myapplication.db
 
 import androidx.room.Entity
 import androidx.room.ForeignKey
+import androidx.room.Index
 import androidx.room.PrimaryKey
 
 @Entity(
     tableName = "vente_details",
+    indices = [Index("venteId")],
     foreignKeys = [
         ForeignKey(
             entity = VenteEntity::class,
