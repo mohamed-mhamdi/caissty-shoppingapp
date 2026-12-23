@@ -30,6 +30,7 @@ import kotlinx.coroutines.delay
 @Composable
 fun ProduitListScreen(
     produits: List<Produit>,
+    onAdd: () -> Unit,
     onEdit: (Produit) -> Unit,
     onDelete: (Produit) -> Unit
 ) {
@@ -54,6 +55,9 @@ fun ProduitListScreen(
 
     Box(modifier = Modifier.fillMaxSize()) {
         Column(modifier = Modifier.fillMaxSize()) {
+            Button(onAdd, Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp).heightIn(min = 52.dp)) {
+                Text("Ajouter un produit")
+            }
             Row(
                 modifier = Modifier
                     .fillMaxWidth()

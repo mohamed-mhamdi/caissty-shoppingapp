@@ -4,6 +4,7 @@ import androidx.hilt.navigation.compose.hiltViewModel
 import dagger.hilt.android.AndroidEntryPoint
 import android.os.Bundle
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -14,6 +15,7 @@ import androidx.compose.material.icons.automirrored.filled.List
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
@@ -31,6 +33,7 @@ import com.example.myapplication.ui.*
 import com.example.myapplication.ui.theme.*
 import com.example.myapplication.viewmodel.*
 import com.example.myapplication.service.ExportService
+import com.example.myapplication.repository.Money
 import kotlinx.coroutines.launch
 
 @AndroidEntryPoint
@@ -38,17 +41,27 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setContent {
-            MyApplicationTheme {
+            MyApplicationTheme(darkTheme = false, dynamicColor = false) {
                 MainContainer()
             }
         }
     }
 }
 
-enum class Ecran { CAISSE, AJOUT, LISTE_PRODUITS, HISTORIQUE, STATS, PARAMETRES, A_PROPOS }
+enum class Ecran { CAISSE, AJOUT, LISTE_PRODUITS, CLIENTS, CLOTURE, HISTORIQUE, STATS, PARAMETRES, A_PROPOS }
 
 @Composable
 fun MainContainer() {
+    if (BuildConfig.CLASSROOM_DEMO) {
+        DemoContainer()
+        return
+    }
+    // Mode démo : l'application s'essaie sans compte ni serveur, tout reste sur le téléphone.
+    var demoLocale by rememberSaveable { mutableStateOf(false) }
+    if (demoLocale) {
+        DemoContainer(onQuitter = { demoLocale = false })
+        return
+    }
     val authViewModel: AuthViewModel = hiltViewModel()
     val subStatus by authViewModel.subscriptionStatus.collectAsState()
 
@@ -66,7 +79,8 @@ fun MainContainer() {
         SubscriptionStatus.Unauthorized -> {
             LoginScreen(
                 viewModel = authViewModel,
-                onLoginSuccess = { authViewModel.checkSubscription() }
+                onLoginSuccess = { authViewModel.checkSubscription() },
+                onDemo = { demoLocale = true }
             )
         }
         SubscriptionStatus.Active, is SubscriptionStatus.OfflineGrace -> {
@@ -93,7 +107,9 @@ fun MainContainer() {
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun AppPrincipale(onLogout: () -> Unit = {}, onAddStaff: (() -> Unit)? = null, onProfile: () -> Unit = {}) {
+fun AppPrincipale(onLogout: () -> Unit = {}, onAddStaff: (() -> Unit)? = null,
+                  onProfile: () -> Unit = {}, demo: Boolean = false,
+                  onQuitterDemo: (() -> Unit)? = null) {
     val caisseViewModel: CaisseViewModel = viewModel()
     val settingsViewModel: SettingsViewModel = viewModel()
     val salesViewModel: SalesViewModel = viewModel()
@@ -103,7 +119,9 @@ fun AppPrincipale(onLogout: () -> Unit = {}, onAddStaff: (() -> Unit)? = null, o
     val allProduits by caisseViewModel.allProduits.collectAsState()
     val allVentes by salesViewModel.allVentes.collectAsState()
     
-    var ecranActuel by remember { mutableStateOf(Ecran.CAISSE) }
+    var ecranActuel by rememberSaveable { mutableStateOf(Ecran.CAISSE) }
+    var checkoutTotal by remember { mutableStateOf<Long?>(null) }
+    val clients by caisseViewModel.commerce.clients.collectAsState(emptyList())
     val drawerState = rememberDrawerState(initialValue = DrawerValue.Closed)
     val scope = rememberCoroutineScope()
 
@@ -111,6 +129,15 @@ fun AppPrincipale(onLogout: () -> Unit = {}, onAddStaff: (() -> Unit)? = null, o
     var showScannerOverlay by remember { mutableStateOf(false) }
     
     var produitAmodifier by remember { mutableStateOf<Produit?>(null) }
+    fun navigate(target: Ecran) {
+        produitAmodifier = null
+        scannedCodeForAjout = ""
+        showScannerOverlay = false
+        ecranActuel = target
+    }
+    BackHandler(ecranActuel != Ecran.CAISSE && !drawerState.isOpen) {
+        navigate(if (ecranActuel == Ecran.AJOUT && produitAmodifier != null) Ecran.LISTE_PRODUITS else Ecran.CAISSE)
+    }
 
     var cameraAutorisee by remember {
         mutableStateOf(
@@ -126,11 +153,6 @@ fun AppPrincipale(onLogout: () -> Unit = {}, onAddStaff: (() -> Unit)? = null, o
         if (isGranted) {
             if (ecranActuel == Ecran.AJOUT) showScannerOverlay = true
         }
-    }
-
-    // La caisse affiche la caméra dès l'ouverture : on demande la permission tout de suite
-    LaunchedEffect(Unit) {
-        if (!cameraAutorisee) permissionLauncher.launch(android.Manifest.permission.CAMERA)
     }
 
     ModalNavigationDrawer(
@@ -178,6 +200,12 @@ fun AppPrincipale(onLogout: () -> Unit = {}, onAddStaff: (() -> Unit)? = null, o
                     },
                     icon = { Icon(Icons.Default.History, null) }
                 )
+                NavigationDrawerItem(label = { Text("Clients et crédit") }, selected = ecranActuel == Ecran.CLIENTS,
+                    icon = { Icon(Icons.Default.Person, null) },
+                    onClick = { navigate(Ecran.CLIENTS); scope.launch { drawerState.close() } })
+                NavigationDrawerItem(label = { Text("Clôture de caisse") }, selected = ecranActuel == Ecran.CLOTURE,
+                    icon = { Icon(Icons.Default.Lock, null) },
+                    onClick = { navigate(Ecran.CLOTURE); scope.launch { drawerState.close() } })
                 if (settings?.advancedStats == true) {
                     NavigationDrawerItem(
                         label = { Text("Statistiques") },
@@ -222,7 +250,7 @@ fun AppPrincipale(onLogout: () -> Unit = {}, onAddStaff: (() -> Unit)? = null, o
                         icon = { Icon(Icons.Default.PersonAdd, null) }
                     )
                 }
-                NavigationDrawerItem(
+                if (!demo) NavigationDrawerItem(
                     label = { Text("Profil") },
                     selected = false,
                     onClick = {
@@ -231,7 +259,16 @@ fun AppPrincipale(onLogout: () -> Unit = {}, onAddStaff: (() -> Unit)? = null, o
                     },
                     icon = { Icon(Icons.Default.Person, null) }
                 )
-                NavigationDrawerItem(
+                if (demo && onQuitterDemo != null) NavigationDrawerItem(
+                    label = { Text("Quitter la démo") },
+                    selected = false,
+                    onClick = {
+                        scope.launch { drawerState.close() }
+                        onQuitterDemo()
+                    },
+                    icon = { Icon(Icons.AutoMirrored.Filled.ExitToApp, null) }
+                )
+                if (!demo) NavigationDrawerItem(
                     label = { Text("Se déconnecter") },
                     selected = false,
                     onClick = {
@@ -244,11 +281,28 @@ fun AppPrincipale(onLogout: () -> Unit = {}, onAddStaff: (() -> Unit)? = null, o
         }
     ) {
         Scaffold(
+            bottomBar = {
+                NavigationBar {
+                    listOf(Triple(Ecran.CAISSE, "Vente", Icons.Default.ShoppingCart),
+                        Triple(Ecran.LISTE_PRODUITS, "Produits", Icons.AutoMirrored.Filled.List),
+                        Triple(Ecran.CLIENTS, "Clients", Icons.Default.Person),
+                        Triple(Ecran.HISTORIQUE, "Suivi", Icons.Default.History)).forEach { (page, label, icon) ->
+                        val selected = ecranActuel == page ||
+                            (page == Ecran.LISTE_PRODUITS && ecranActuel == Ecran.AJOUT) ||
+                            (page == Ecran.HISTORIQUE && ecranActuel in listOf(Ecran.CLOTURE, Ecran.STATS))
+                        NavigationBarItem(selected, { navigate(page) },
+                            icon = { Icon(icon, null) }, label = { Text(label) })
+                    }
+                }
+            },
             topBar = {
                 TopAppBar(
                     title = {
                         Text(
                             when {
+                                ecranActuel == Ecran.CLIENTS -> "Clients"
+                                ecranActuel == Ecran.CLOTURE -> "Clôture de caisse"
+                                demo && ecranActuel == Ecran.CAISSE -> "Caissty Démo"
                                 produitAmodifier != null -> "✏️ Modifier"
                                 ecranActuel == Ecran.CAISSE -> "🧾 Caisse"
                                 ecranActuel == Ecran.AJOUT -> "🛒 Ajouter"
@@ -282,14 +336,17 @@ fun AppPrincipale(onLogout: () -> Unit = {}, onAddStaff: (() -> Unit)? = null, o
                         settings = settings ?: SettingsEntity(),
                         sparkleActive = caisseViewModel.sparkleActive.value,
                         flashActive = caisseViewModel.flashActive.value,
-                        onBarcodeDetected = { code -> caisseViewModel.scanProduit(code) },
+                        onBarcodeDetected = { code -> if (checkoutTotal == null) caisseViewModel.scanProduit(code) },
                         onCodeManuelValide = { code -> caisseViewModel.scanProduit(code) },
                         onReconnaitreProduit = { bitmap ->
                             caisseViewModel.reconnaitreProduit(bitmap)
                         },
-                        onCheckout = { 
-                            caisseViewModel.encaisser(settings?.stockManagement ?: false)
-                        },
+                        onCheckout = { checkoutTotal = caisseViewModel.panier.lignes.sumOf {
+                            Money.fromDinars(it.prixUnitaire) * it.quantite
+                        } },
+                        onQuickAdd = caisseViewModel::ajouterProduit,
+                        demo = demo,
+                        scannerPaused = checkoutTotal != null,
                         cameraAutorisee = cameraAutorisee,
                         onDemanderCamera = {
                             permissionLauncher.launch(android.Manifest.permission.CAMERA)
@@ -309,20 +366,26 @@ fun AppPrincipale(onLogout: () -> Unit = {}, onAddStaff: (() -> Unit)? = null, o
                         initialCodeBarre = scannedCodeForAjout,
                         settings = settings ?: SettingsEntity(),
                         onEnregistrer = { 
+                            val returnToSale = scannedCodeForAjout.isNotBlank() &&
+                                caisseViewModel.panier.lignes.isNotEmpty() && produitAmodifier == null
                             caisseViewModel.enregistrerProduit(it)
                             scannedCodeForAjout = "" 
-                            if (produitAmodifier != null) {
+                            if (returnToSale) {
+                                ecranActuel = Ecran.CAISSE
+                            } else if (produitAmodifier != null) {
                                 ecranActuel = Ecran.LISTE_PRODUITS
                                 produitAmodifier = null
                             }
                         },
                         onScannerClic = {
-                            permissionLauncher.launch(android.Manifest.permission.CAMERA)
+                            if (cameraAutorisee) showScannerOverlay = true
+                            else permissionLauncher.launch(android.Manifest.permission.CAMERA)
                         },
                         onCodeBarreScanne = { code -> caisseViewModel.chercherDansCatalogue(code) }
                     )
                     Ecran.LISTE_PRODUITS -> ProduitListScreen(
                         produits = allProduits,
+                        onAdd = { navigate(Ecran.AJOUT) },
                         onEdit = { 
                             produitAmodifier = it
                             ecranActuel = Ecran.AJOUT
@@ -330,8 +393,12 @@ fun AppPrincipale(onLogout: () -> Unit = {}, onAddStaff: (() -> Unit)? = null, o
                         onDelete = { caisseViewModel.supprimerProduit(it) }
                     )
                     Ecran.HISTORIQUE -> HistoryScreen(
-                        viewModel = salesViewModel
+                        viewModel = salesViewModel,
+                        onClosing = { navigate(Ecran.CLOTURE) },
+                        onStats = if (settings?.advancedStats == true) ({ navigate(Ecran.STATS) }) else null
                     )
+                    Ecran.CLIENTS -> ClientsScreen(caisseViewModel.commerce)
+                    Ecran.CLOTURE -> CashClosingScreen(caisseViewModel.commerce)
                     Ecran.STATS -> StatsScreen(
                         viewModel = salesViewModel
                     )
@@ -355,6 +422,11 @@ fun AppPrincipale(onLogout: () -> Unit = {}, onAddStaff: (() -> Unit)? = null, o
             }
         }
 
+        checkoutTotal?.let { total ->
+            CheckoutDialog(total, clients, caisseViewModel.checkoutBusy, { checkoutTotal = null }) { client, amount, done ->
+                caisseViewModel.encaisser(settings?.stockManagement == true, client, amount, done)
+            }
+        }
         if (showScannerOverlay && ecranActuel == Ecran.AJOUT) {
             BarcodeScannerView(
                 onBarcodeDetected = { code ->

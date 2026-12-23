@@ -17,21 +17,22 @@ import java.text.SimpleDateFormat
 import java.util.*
 
 @Composable
-fun HistoryScreen(viewModel: SalesViewModel) {
+fun HistoryScreen(viewModel: SalesViewModel, onClosing: () -> Unit, onStats: (() -> Unit)? = null) {
     val ventes by viewModel.allVentes.collectAsState()
     val dateFormat = SimpleDateFormat("dd/MM/yyyy HH:mm", Locale.getDefault())
 
-    if (ventes.isEmpty()) {
-        Box(Modifier.fillMaxSize(), contentAlignment = androidx.compose.ui.Alignment.Center) {
-            Text("Aucune vente enregistrée", color = androidx.compose.ui.graphics.Color.Gray)
+    Column(Modifier.fillMaxSize().padding(top = 8.dp)) {
+        Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Button(onClosing, Modifier.weight(1f).heightIn(min = 48.dp)) { Text("Clôture de caisse") }
+            if (onStats != null) OutlinedButton(onStats, Modifier.weight(1f).heightIn(min = 48.dp)) { Text("Statistiques") }
         }
-    } else {
         LazyColumn(
-            modifier = Modifier.fillMaxSize(),
+            modifier = Modifier.weight(1f),
             contentPadding = PaddingValues(16.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            items(ventes) { item ->
+            if (ventes.isEmpty()) item { Text("Aucune vente enregistrée.") }
+            items(ventes, key = { it.vente.id }) { item ->
                 Card(
                     modifier = Modifier.fillMaxWidth(),
                     colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
@@ -46,6 +47,8 @@ fun HistoryScreen(viewModel: SalesViewModel) {
                                 Text(dateFormat.format(Date(item.vente.timestamp)), fontSize = 12.sp, color = androidx.compose.ui.graphics.Color.Gray)
                                 Text(
                                     when(item.vente.modePaiement) {
+                                        "CREDIT" -> "Vente à crédit"
+                                        "VENTE DIRECTE" -> "Espèces"
                                         "CASH" -> "💰 Espèces"
                                         "CARD" -> "💳 Carte"
                                         "MOBILE" -> "📱 Mobile"

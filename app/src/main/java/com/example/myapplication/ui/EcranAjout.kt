@@ -28,6 +28,7 @@ import com.example.myapplication.model.CategorieProduit
 import com.example.myapplication.model.Produit
 import com.example.myapplication.ui.theme.Moutarde
 import com.example.myapplication.ui.theme.VertPrincipal
+import com.example.myapplication.repository.Money
 
 @Composable
 fun EcranAjout(
@@ -57,6 +58,14 @@ fun EcranAjout(
     var notes by remember(produitAmodifier) { mutableStateOf(produitAmodifier?.notes ?: "") }
 
     var afficherSaisieManuelle by remember { mutableStateOf(false) }
+    val salePrice = Money.parse(prix)
+    val packPrice = Money.parse(prixPaquet)
+    val unitPrice = Money.parse(prixUnite)
+    val purchasePrice = Money.parse(prixAchat)
+    val validSalePrice = if (categorie == CategorieProduit.NORMAL) salePrice != null && salePrice > 0
+        else packPrice != null && packPrice > 0 && unitPrice != null && unitPrice > 0
+    val validStock = !settings.stockManagement ||
+        listOf(stockInitial, stockMinimum).all { it.isBlank() || (it.toIntOrNull() ?: -1) >= 0 }
 
     val photoLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.TakePicturePreview()
@@ -234,18 +243,24 @@ fun EcranAjout(
                     }
 
                     Spacer(modifier = Modifier.height(16.dp))
-                    Button(
-                        onClick = {
-                            if (codeBarre.isNotBlank() && nom.isNotBlank()) {
+            if (!validSalePrice) Text("Indiquez un prix supérieur à zéro, avec trois décimales au maximum.",
+                color = MaterialTheme.colorScheme.onSurfaceVariant)
+            if (!validStock) Text("Le stock doit être un nombre entier positif ou nul.",
+                color = MaterialTheme.colorScheme.error)
+            Button(
+                enabled = codeBarre.isNotBlank() && nom.isNotBlank() && validSalePrice && validStock &&
+                    (!settings.askPurchasePrice || prixAchat.isBlank() || purchasePrice != null),
+                onClick = {
+                    if (codeBarre.isNotBlank() && nom.isNotBlank()) {
                                 val p = Produit(
-                                    codeBarre = codeBarre,
-                                    nom = nom,
+                            codeBarre = codeBarre.trim(),
+                            nom = nom.trim(),
                                     categorie = categorie,
                                     photoBitmap = capturedPhoto,
-                                    prix = prix.toDoubleOrNull() ?: 0.0,
-                                    prixPaquet = prixPaquet.toDoubleOrNull() ?: 0.0,
-                                    prixUnite = prixUnite.toDoubleOrNull() ?: 0.0,
-                                    prixAchat = prixAchat.toDoubleOrNull(),
+                            prix = (salePrice ?: 0L) / 1000.0,
+                            prixPaquet = (packPrice ?: 0L) / 1000.0,
+                            prixUnite = (unitPrice ?: 0L) / 1000.0,
+                            prixAchat = if (settings.askPurchasePrice) purchasePrice?.div(1000.0) else produitAmodifier?.prixAchat,
                                     fournisseur = fournisseur,
                                     stockActuel = stockInitial.toIntOrNull() ?: 0,
                                     stockMinimum = stockMinimum.toIntOrNull() ?: 0,
